@@ -6,6 +6,7 @@ import { soundEngine } from '../audio/soundEngine';
 interface LoadingAndTitleProps {
   phase: GamePhase;
   hasExistingSave: boolean;
+  savedMode?: 'normal' | 'sandbox';
   muted: boolean;
   onToggleMute: () => void;
   onFinishLoading: () => void;
@@ -18,6 +19,7 @@ interface LoadingAndTitleProps {
 export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
   phase,
   hasExistingSave,
+  savedMode,
   muted,
   onToggleMute,
   onFinishLoading,
@@ -28,7 +30,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
 }) => {
   const [loadPct, setLoadPct] = useState(0);
   const [cutsceneStep, setCutsceneStep] = useState(0);
-  const [selectedMode, setSelectedMode] = useState<'normal' | 'sandbox'>('sandbox');
+  const [selectedMode, setSelectedMode] = useState<'normal' | 'sandbox'>(hasExistingSave ? savedMode ?? 'normal' : 'sandbox');
   const onFinishLoadingRef = useRef(onFinishLoading);
   const onFinishCutsceneRef = useRef(onFinishCutscene);
   onFinishLoadingRef.current = onFinishLoading;
@@ -105,7 +107,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
 
   if (phase === 'title') {
     return (
-      <div className="fixed inset-0 z-40 pointer-events-none flex flex-col justify-between p-6 sm:p-10 select-none">
+      <div className="fixed inset-0 z-40 phone-scroll overflow-y-auto flex flex-col justify-between p-6 sm:p-10 select-none">
         <div className="flex justify-end pointer-events-auto">
           <button
             onClick={() => {
@@ -294,7 +296,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
               <div>
                 <p className="font-bold text-[#1a1f24]">Walk, run &amp; rotate</p>
                 <p className="text-xs text-[#4b5563] mt-0.5">
-                  Use <strong>WASD / Arrow keys</strong> (or the on-screen stick) to walk, hold <strong>Shift</strong> to run, and press <strong>Q / E</strong> or the green camera button to spin the town 90°.
+                  Use <strong>WASD / Arrow keys</strong> (or the on-screen stick) to walk, hold <strong>Shift</strong> to run, and use <strong>Q / R</strong> to rotate. <strong>V</strong> switches views. Press <strong>Esc</strong> to pause and save.
                 </p>
               </div>
             </div>
@@ -330,7 +332,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
               <div>
                 <p className="font-bold text-[#1a1f24]">First job: collect your keys</p>
                 <p className="text-xs text-[#4b5563] mt-0.5">
-                  Follow the yellow compass banner to <strong>Hopkins Lettings</strong> on the High Street to pick up the keys for 13 Kindlewick.
+                  Press <strong>M</strong> for the map. Follow the blue rings to <strong>Hopkins Lettings</strong> on the High Street to pick up the keys for 13 Kindlewick.
                 </p>
               </div>
             </div>

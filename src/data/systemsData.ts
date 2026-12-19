@@ -392,107 +392,39 @@ export const INTERNATIONAL_DESTINATIONS: InternationalDestination[] = [
 ];
 
 // =========================================================================
-// ROAD-NETWORK TURN-BY-TURN ROUTER (Matches TownEngine 3D Roads!)
-// Roads:
-//   Vertical: Kindlewick St (x = -28), Market St (x = 0), Station Rd (x = 28)
-//   Horizontal: Church Ln (z = -26), High St (z = 0), Mill Rd (z = 28)
-//   West High St extends to x = -56, East High St extends to x = 52
-//   Station Approach extends north at x = 34..38, z = -37
-// =========================================================================
-
-interface RoadNode {
-  id: string;
-  x: number;
-  z: number;
-  streetName: string;
+// Shared street graph for directions, taxis and both map views.
+interface RoadNode { id: string; x: number; z: number; streetName: string }
+const ROAD_NODES: RoadNode[] = [];
+const ROAD_EDGES: [string, string, string][] = [];
+const junction = (x: number, z: number) => x + ',' + z;
+const avenues = [
+  [-100, 'Westbrook Avenue'], [-70, 'West Ring Avenue'], [-28, 'Kindlewick'],
+  [0, 'Market Street'], [28, 'Station Road'], [68, 'East Ring Avenue'], [100, 'Eastgate Avenue'],
+] as const;
+const streets = [[-26, 'Church Lane'], [0, 'High Street'], [28, 'Mill Road'], [55.2, 'Riverside Boulevard']] as const;
+for (const [j, [z, street]] of streets.entries()) {
+  for (const [i, [x, avenue]] of avenues.entries()) {
+    const id = junction(x,z);
+    ROAD_NODES.push({ id, x, z, streetName: avenue + ' & ' + street });
+    if (i) ROAD_EDGES.push([junction(avenues[i-1][0], z), id, street]);
+    if (j) ROAD_EDGES.push([junction(x, streets[j-1][0]), id, avenue]);
+  }
 }
-
-const ROAD_NODES: RoadNode[] = [
-  // West Ring Avenue (x = -70)
-  { id: 'w_chu', x: -70, z: -26, streetName: 'West Ring & Church Ln' },
-  { id: 'w_high', x: -70, z: 0, streetName: 'West Ring & High St' },
-  { id: 'w_mill', x: -70, z: 28, streetName: 'West Ring & Mill Rd' },
-  { id: 'w_south', x: -70, z: 56, streetName: 'West Ring & Riverside Blvd' },
-
-  // Kindlewick (x = -28)
-  { id: 'ket_chu', x: -28, z: -26, streetName: 'Kindlewick St & Church Ln' },
-  { id: 'ket_high', x: -28, z: 0, streetName: 'Kindlewick St & High St' },
-  { id: 'ket_mill', x: -28, z: 28, streetName: 'Kindlewick St & Mill Rd' },
-  { id: 'ket_south', x: -28, z: 56, streetName: 'Kindlewick St & Riverside Blvd' },
-
-  // Market Street (x = 0)
-  { id: 'mkt_chu', x: 0, z: -26, streetName: 'Market St & Church Ln' },
-  { id: 'mkt_high', x: 0, z: 0, streetName: 'Market St & High St' },
-  { id: 'mkt_mill', x: 0, z: 28, streetName: 'Market St & Mill Rd' },
-  { id: 'mkt_south', x: 0, z: 56, streetName: 'Market St & Riverside Blvd' },
-  { id: 'river_bridge', x: 0, z: 62, streetName: 'Kindlewick River Bridge' },
-
-  // Station Road (x = 28)
-  { id: 'sta_rail', x: 28, z: -37, streetName: 'Station Forecourt' },
-  { id: 'sta_chu', x: 28, z: -26, streetName: 'Station Rd & Church Ln' },
-  { id: 'sta_high', x: 28, z: 0, streetName: 'Station Rd & High St' },
-  { id: 'sta_mill', x: 28, z: 28, streetName: 'Station Rd & Mill Rd' },
-  { id: 'sta_south', x: 28, z: 56, streetName: 'Station Rd & Riverside Blvd' },
-
-  // East Ring Avenue (x = 68)
-  { id: 'e_chu', x: 68, z: -26, streetName: 'East Ring & Church Ln' },
-  { id: 'e_high', x: 68, z: 0, streetName: 'East Ring & High St' },
-  { id: 'e_mill', x: 68, z: 28, streetName: 'East Ring & Mill Rd' },
-  { id: 'e_south', x: 68, z: 56, streetName: 'East Ring & Riverside Blvd' },
-];
-
-const ROAD_EDGES: [string, string, string][] = [
-  // East-West: Church Lane (z = -26)
-  ['w_chu', 'ket_chu', 'Church Lane West'],
-  ['ket_chu', 'mkt_chu', 'Church Lane'],
-  ['mkt_chu', 'sta_chu', 'Church Lane'],
-  ['sta_chu', 'e_chu', 'Church Lane East'],
-
-  // East-West: High Street (z = 0)
-  ['w_high', 'ket_high', 'High Street West'],
-  ['ket_high', 'mkt_high', 'High Street'],
-  ['mkt_high', 'sta_high', 'High Street'],
-  ['sta_high', 'e_high', 'High Street East'],
-
-  // East-West: Mill Road (z = 28)
-  ['w_mill', 'ket_mill', 'Mill Road West'],
-  ['ket_mill', 'mkt_mill', 'Mill Road'],
-  ['mkt_mill', 'sta_mill', 'Mill Road'],
-  ['sta_mill', 'e_mill', 'Mill Road East'],
-
-  // East-West: Riverside Boulevard (z = 56)
-  ['w_south', 'ket_south', 'Riverside Boulevard West'],
-  ['ket_south', 'mkt_south', 'Riverside Boulevard'],
-  ['mkt_south', 'sta_south', 'Riverside Boulevard'],
-  ['sta_south', 'e_south', 'Riverside Boulevard East'],
-
-  // North-South: West Ring Avenue (x = -70)
-  ['w_chu', 'w_high', 'West Ring Avenue'],
-  ['w_high', 'w_mill', 'West Ring Avenue'],
-  ['w_mill', 'w_south', 'West Ring Avenue'],
-
-  // North-South: Kindlewick (x = -28)
-  ['ket_chu', 'ket_high', 'Kindlewick'],
-  ['ket_high', 'ket_mill', 'Kindlewick'],
-  ['ket_mill', 'ket_south', 'Kindlewick South'],
-
-  // North-South: Market Street (x = 0)
-  ['mkt_chu', 'mkt_high', 'Market Street'],
-  ['mkt_high', 'mkt_mill', 'Market Street'],
-  ['mkt_mill', 'mkt_south', 'Kettle Meadows Road'],
-  ['mkt_south', 'river_bridge', 'Kindlewick River Bridge'],
-
-  // North-South: Station Road (x = 28)
-  ['sta_rail', 'sta_chu', 'Station Approach'],
-  ['sta_chu', 'sta_high', 'Station Road'],
-  ['sta_high', 'sta_mill', 'Station Road'],
-  ['sta_mill', 'sta_south', 'Station Road South'],
-
-  // North-South: East Ring Avenue (x = 68)
-  ['e_chu', 'e_high', 'East Ring Avenue'],
-  ['e_high', 'e_mill', 'East Ring Avenue'],
-  ['e_mill', 'e_south', 'East Ring Avenue'],
-];
+const south = [-80, -28, 0, 28, 72];
+for (const [i, x] of south.entries()) {
+  const id = junction(x,71.8);
+  ROAD_NODES.push({id, x, z:71.8, streetName: 'South River Lane'});
+  if (i) ROAD_EDGES.push([junction(south[i-1],71.8), id, 'South River Lane']);
+  if (Math.abs(x) <= 28) ROAD_EDGES.push([junction(x,55.2), id,
+    x === 0 ? 'Market Bridge' : x === 28 ? 'Station Bridge' : 'Kindlewick Bridge']);
+}
+ROAD_NODES.push({ id: 'forecourt', x: 28, z: -37, streetName: 'Station Forecourt' });
+ROAD_EDGES.push([junction(28,-26), 'forecourt', 'Station Approach']);
+const junctions = new Map(ROAD_NODES.map(n => [n.id,n]));
+export const STREET_SEGMENTS = ROAD_EDGES.map(([a,b,name]) => ({
+  start: junctions.get(a)!, end: junctions.get(b)!, name,
+}));
+export const METRES_PER_UNIT = 3.8;
 
 function projectPointToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
   const dx = bx - ax;
@@ -514,8 +446,7 @@ export interface ComputedRoute {
 }
 
 export function snapPointToRoad(px: number, pz: number): { x: number; z: number; streetName: string; dist: number } {
-  const nodeMap = new Map<string, { x: number; z: number }>();
-  ROAD_NODES.forEach((n) => nodeMap.set(n.id, { x: n.x, z: n.z }));
+  const nodeMap = junctions;
   let best = { x: px, z: pz, streetName: 'High Street', dist: Infinity };
   for (const edge of ROAD_EDGES) {
     const na = nodeMap.get(edge[0])!;
@@ -550,8 +481,10 @@ export function computeRoadRoute(
   roadOnly = false
 ): ComputedRoute {
   const directDist = Math.hypot(toX - fromX, toZ - fromZ);
-  if (!roadOnly && directDist < 9) {
-    const distanceM = Math.max(5, Math.round(directDist * 3.8));
+  // Short straight segments must never send someone across open water.
+  const crossesCanal = Math.min(fromZ, toZ) < 67.8 && Math.max(fromZ, toZ) > 60.2;
+  if (!roadOnly && directDist < 9 && !crossesCanal) {
+    const distanceM = Math.round(directDist * METRES_PER_UNIT);
     return {
       points: [
         { x: fromX, z: fromZ },
@@ -641,7 +574,10 @@ export function computeRoadRoute(
     const p = nodeMap.get(cur);
     if (p) rawPoints.unshift(p);
     const pr = prev.get(cur);
-    if (pr) streetSeq.unshift(pr.street);
+    if (pr && p) {
+      const before = nodeMap.get(pr.node)!;
+      if (Math.hypot(p.x-before.x, p.z-before.z) > 0.4) streetSeq.unshift(pr.street);
+    }
     cur = pr?.node;
   }
 
@@ -664,7 +600,7 @@ export function computeRoadRoute(
   for (let i = 1; i < points.length; i++) {
     totalWorldUnits += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
   }
-  const distanceM = Math.max(10, Math.round(totalWorldUnits * 3.8));
+  const distanceM = Math.round(totalWorldUnits * METRES_PER_UNIT);
 
   // Deduplicate consecutive street names into clean turn steps
   const steps: string[] = [];

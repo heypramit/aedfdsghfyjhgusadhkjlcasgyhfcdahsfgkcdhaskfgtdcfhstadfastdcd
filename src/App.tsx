@@ -15,6 +15,7 @@ import {
   resolveInteriorMovement,
 } from './engine/interiorLayout';
 import { isBonfireNight, isChristmasSeason, useGameStore } from './state/useGameStore';
+import { PauseMenu } from './components/PauseMenu';
 import { LoadingAndTitle } from './components/LoadingAndTitle';
 import { CharacterCreator } from './components/CharacterCreator';
 import { ContextAction, GameHUD } from './components/GameHUD';
@@ -48,6 +49,7 @@ import { OwnedVehicle, PaymentMethod, SceneMode, UsedCarListing } from './types/
 import { soundEngine } from './audio/soundEngine';
 
 export default function App() {
+  const [paused, setPaused] = useState(false);
   const {
     state,
     stateRef,
@@ -65,7 +67,7 @@ export default function App() {
     startNewLife,
     teleportToBuilding,
     spawnVehicleNow,
-  } = useGameStore();
+  } = useGameStore(paused);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<KettleTownEngine | null>(null);
@@ -174,6 +176,29 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const clearInput = useCallback(() => {
+    keysRef.current = {};
+    joyRef.current = { x: 0, y: 0 };
+    Object.assign(driveRef.current, { steer: 0, gas: false, brake: false });
+  }, []);
+
+  const openMap = useCallback(() => {
+    clearInput();
+    setActivePhoneApp('map');
+    setPhoneOpen(true);
+  }, [clearInput]);
+
+  const toggleView = useCallback(() => {
+    updateState(p => ({...p, settings: {...p.settings, perspective: p.settings.perspective === false}}));
+  }, [updateState]);
+
+  useEffect(() => {
+    engineRef.current?.pause(paused);
+    clearInput();
+    window.addEventListener('blur', clearInput);
+    return () => window.removeEventListener('blur', clearInput);
+  }, [paused, clearInput]);
 
   // Sync React state & selected furniture highlight into Three.js engine
   useEffect(() => {
@@ -572,6 +597,7 @@ export default function App() {
 
   // Real-time movement & driving simulation loop (60Hz smooth decoupled Three.js updates + throttled React sync)
   useEffect(() => {
+    if (paused) return;
     let raf = 0;
     let last = performance.now();
 
@@ -991,7 +1017,7 @@ export default function App() {
             isMovingRef.current = true;
 
             // Align input vector with current isometric camera yaw
-            const camYaw = Math.PI / 4 + (engineRef.current?.camAngleIndex || 0) * (Math.PI / 2);
+            const camYaw = engineRef.current?.heading ?? Math.PI / 4;
             const fwdX = -Math.sin(camYaw);
             const fwdZ = -Math.cos(camYaw);
             const rightX = Math.cos(camYaw);
@@ -1138,6 +1164,7 @@ export default function App() {
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [
+    paused,
     activeModal,
     activeParkStall,
     casinoOpen,
@@ -2036,7 +2063,7 @@ export default function App() {
       }
 
       // Shops & Workplaces with operating hours check
-      const open = isBuildingOpen(closestB, state.hour, state.sandbox.open247);
+      const open = isBuildingOpen(closestB, state.hour + state.minute / 60, state.sandbox.open247);
       if (!open) {
         return {
           label: `${closestB.name} · closed`,
@@ -2430,14 +2457,45 @@ export default function App() {
     return null;
   }, [adjustMoney, decoratingMode, handleToggleFloor, pushToast, startScenicTrainJourney, state, updateState]);
 
-  // Global keyboard shortcuts (WASD, Q/E rotate, Space action, Tab/P phone, B decorate, wheel zoom)
+  // Keyboard controls follow the active overlay, including the map search box.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (stateRef.current.phase !== 'playing' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'Escape' && !e.repeat) {
+        e.preventDefault();
+        clearInput();
+        if (paused) setPaused(false);
+        else if (phoneOpen) setPhoneOpen(false);
+        else if (activeModal) setActiveModal(null);
+        else if (mirrorWardrobeMode) setMirrorWardrobeMode(null);
+        else if (decoratingMode) setDecoratingMode(false);
+        else if (!casinoOpen && !petrolVehicle && !inspectUsedCar && !activeParkStall && !showerActive &&
+          !xmasLightsEditorOpen && !shopTillOpen && !pizzaCutOrder) setPaused(true);
+        return;
+      }
+      if (paused || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement || e.repeat || activeModal || mirrorWardrobeMode ||
+        casinoOpen || petrolVehicle || inspectUsedCar || activeParkStall || showerActive ||
+        xmasLightsEditorOpen || shopTillOpen || pizzaCutOrder) return;
+      if (e.code === 'Tab' || e.code === 'KeyP') {
+        e.preventDefault();
+        clearInput();
+        if (!phoneOpen) setActivePhoneApp(null);
+        setPhoneOpen(o => !o);
+        soundEngine.playClick();
+        return;
+      }
+      if (e.code === 'KeyM' && stateRef.current.scene === 'outdoors') {
+        if (phoneOpen && activePhoneApp === 'map') setPhoneOpen(false);
+        else if (!phoneOpen) openMap();
+        return;
+      }
+      if (phoneOpen) return;
+      if (e.code === 'KeyV') {
+        toggleView();
+        return;
+      }
       keysRef.current[e.code] = true;
-
-      if (stateRef.current.phase !== 'playing') return;
-
       if (e.code === 'KeyQ') {
         engineRef.current?.rotateCamera(-1);
         soundEngine.playClick();
@@ -2456,17 +2514,8 @@ export default function App() {
           e.preventDefault();
           contextAction.onTrigger();
         }
-      } else if (e.code === 'Tab' || e.code === 'KeyP') {
-        e.preventDefault();
-        setPhoneOpen((o) => !o);
-        soundEngine.playClick();
       } else if (e.code === 'KeyB' && (stateRef.current.scene === 'home' || stateRef.current.scene === 'shop')) {
         setDecoratingMode((d) => !d);
-      } else if (e.code === 'Escape') {
-        setPhoneOpen(false);
-        setActiveModal(null);
-        setMirrorWardrobeMode(null);
-        setDecoratingMode(false);
       }
     };
 
@@ -2475,7 +2524,7 @@ export default function App() {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (phoneOpen || activeModal) return;
+      if (paused || phoneOpen || activeModal || stateRef.current.phase !== 'playing') return;
       engineRef.current?.adjustZoom(e.deltaY < 0 ? 0.14 : -0.14);
     };
 
@@ -2487,7 +2536,9 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('wheel', onWheel);
     };
-  }, [activeModal, contextAction, phoneOpen, stateRef]);
+  }, [activeModal, contextAction, phoneOpen, activePhoneApp, stateRef, paused, openMap, toggleView, clearInput,
+    mirrorWardrobeMode, casinoOpen, petrolVehicle, inspectUsedCar, activeParkStall, showerActive, xmasLightsEditorOpen,
+    shopTillOpen, pizzaCutOrder, decoratingMode]);
 
   // Camera app real WebGL screenshot
   const handleCapturePhoto = useCallback(() => {
@@ -2522,6 +2573,7 @@ export default function App() {
       <LoadingAndTitle
         phase={state.phase}
         hasExistingSave={hasExistingSave}
+        savedMode={state.gameMode}
         muted={!state.settings.sfxEnabled}
         onToggleMute={() =>
           updateState((p) => ({ ...p, settings: { ...p.settings, sfxEnabled: !p.settings.sfxEnabled } }))
@@ -2543,7 +2595,7 @@ export default function App() {
         onFinishCutscene={() => updateState((p) => ({ ...p, phase: 'howtoplay' }))}
         onFinishHowToPlay={() => {
           updateState((p) => ({ ...p, phase: 'playing' }));
-          saveNow();
+          saveNow({ ...stateRef.current, phase: 'playing' });
         }}
       />
 
@@ -2574,7 +2626,11 @@ export default function App() {
       {/* Phase 5: Gameplay HUD, Smartphone OS, Modals & Sandbox */}
       {state.phase === 'playing' && (
         <>
+          {paused && <PauseMenu state={state} resume={() => setPaused(false)}
+            save={() => saveNow()} toggleView={toggleView}/>}
           <GameHUD
+            onPause={() => setPaused(true)}
+            onMap={openMap}
             state={state}
             toasts={toasts}
             contextAction={contextAction}

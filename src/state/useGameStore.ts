@@ -1,3 +1,4 @@
+import { checkIn, WALK_REWARD, WALK_STOPS } from '../data/townWalk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BusinessPremises,
@@ -578,7 +579,7 @@ export function calculateLifestyleHappiness(state: GameState): number {
   return Math.max(5, Math.min(100, Math.round(base - penalty)));
 }
 
-export function useGameStore() {
+export function useGameStore(paused = false) {
   const [state, setState] = useState<GameState>(() => {
     const base = createInitialState();
     try {
@@ -699,8 +700,9 @@ export function useGameStore() {
       const toSave = { ...s, lastSavedAt: Date.now() };
       localStorage.setItem(SAVE_KEY, JSON.stringify(toSave));
       setHasExistingSave(true);
+      return true;
     } catch {
-      // quota
+      return false;
     }
   }, []);
 
@@ -711,16 +713,44 @@ export function useGameStore() {
     });
   }, []);
 
+  useEffect(() => {
+    if (state.phase !== 'playing') return;
+    const save = () => {
+      if (!saveNow()) pushToast('Autosave failed. Check browser storage space and permissions.', 'red');
+    };
+    const whenHidden = () => { if (document.hidden) save(); };
+    const timer = window.setInterval(save, 30000);
+    document.addEventListener('visibilitychange', whenHidden);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', whenHidden);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [state.phase, saveNow, pushToast]);
+
+  useEffect(() => {
+    if (paused || !state.townWalk) return;
+    const next = checkIn(state);
+    if (next === state) return;
+    setState(checkIn);
+    if (!next.townWalk) return;
+    const count = next.townWalk.stamps;
+    pushToast(count === WALK_STOPS.length
+      ? `Riverside walk complete! +£${WALK_REWARD} and +5 fitness.`
+      : `Stamp ${count}/3 · Next stop, ${WALK_STOPS[count].name}`, 'green', '🥾');
+  }, [state, paused, pushToast]);
+
   // Sync audio volume with settings
   useEffect(() => {
     soundEngine.updateVolume(state.settings.masterVolume, state.settings.sfxEnabled);
     soundEngine.setRainAmbience(
-      state.phase === 'playing' &&
+      !paused && state.phase === 'playing' &&
         (state.weather === 'Rainy' || state.weather === 'Stormy') &&
         state.scene === 'outdoors' &&
         state.settings.ambienceEnabled
     );
-  }, [state.settings.masterVolume, state.settings.sfxEnabled, state.settings.ambienceEnabled, state.weather, state.phase, state.scene]);
+  }, [paused, state.settings.masterVolume, state.settings.sfxEnabled, state.settings.ambienceEnabled, state.weather, state.phase, state.scene]);
 
   // Complete a Goal helper
   const triggerGoal = useCallback((goalId: string) => {
@@ -1061,8 +1091,8 @@ export function useGameStore() {
         if (elapsed >= sleeping.targetHours) {
           sleeping = null;
           setTimeout(() => {
-            saveNow();
-            pushToast('You wake up feeling rested. Game saved.', 'green', '☀️');
+            if (saveNow()) pushToast('You wake up feeling rested. Game saved.', 'green', '☀️');
+            else pushToast('You woke up, but your game could not be saved.', 'red');
           }, 80);
         } else {
           sleeping = { ...sleeping, elapsedHours: elapsed };
@@ -2037,7 +2067,9 @@ export function useGameStore() {
 
   // Real-time game clock (1 real second = 1 game minute, or fast-forward during sleep)
   useEffect(() => {
+    if (paused) return;
     const interval = window.setInterval(() => {
+      if (document.hidden) return;
       const s = stateRef.current;
       if (s.phase !== 'playing') return;
       if (s.sleeping) {
@@ -2047,7 +2079,7 @@ export function useGameStore() {
       }
     }, 500);
     return () => clearInterval(interval);
-  }, [advanceMinutes]);
+  }, [advanceMinutes, paused]);
 
   // Auto-check milestone goals & storyline steps in a single batched update (never loops!)
   const totalShiftsDone = Object.values(state.jobs).reduce((a, b) => a + b.shiftsDone, 0);
@@ -2428,9 +2460,10 @@ export function useGameStore() {
 
   // Train cab tick
   useEffect(() => {
+    if (paused) return;
     const timer = window.setInterval(() => {
       const s = stateRef.current;
-      if (s.scene !== 'train_cab' || !s.trainCab.active) return;
+      if (document.hidden || s.phase !== 'playing' || s.scene !== 'train_cab' || !s.trainCab.active) return;
 
       setState((prev) => {
         const tc = { ...prev.trainCab };
@@ -2498,7 +2531,7 @@ export function useGameStore() {
       });
     }, 100);
     return () => clearInterval(timer);
-  }, []);
+  }, [paused]);
 
   return {
     state,

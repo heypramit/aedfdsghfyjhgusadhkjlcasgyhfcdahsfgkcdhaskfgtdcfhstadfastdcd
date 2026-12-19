@@ -677,6 +677,7 @@ export interface GameSettings {
   passcode?: string;
   graphicsQuality: 'Low' | 'Medium' | 'High' | 'Ultra';
   shadowsEnabled: boolean;
+  perspective?: boolean;
   shadowQuality?: 'Off' | 'Soft' | 'High';
   showPeople: boolean;
   frameRate: 30 | 60;
@@ -909,6 +910,7 @@ export interface GameState {
   adventOpenedDays: number[];
   roadworksStage: number; // 0 = none, 1 = Kindlewick St, 2 = High St, 3 = done
   gpsTargetId: string | null;
+  townWalk?: { day: number; stamps: number };
   appOrder: string[];
   settings: GameSettings;
   sandbox: SandboxToggles;

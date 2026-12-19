@@ -1,6 +1,9 @@
+import { WALK_STOPS } from '../data/townWalk';
+import { TownNavigation } from './TownNavigation';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  Pause,
   Smartphone,
   Armchair,
   Sun,
@@ -10,8 +13,6 @@ import {
   Cloud,
   Zap,
   Utensils,
-  Navigation,
-  X,
   Volume2,
   ZoomIn,
   ZoomOut,
@@ -61,6 +62,8 @@ interface GameHUDProps {
   onOpenPhone: () => void;
   onToggleDecorate: () => void;
   onDismissGps: () => void;
+  onMap: () => void;
+  onPause: () => void;
   onJoystickMove: (dx: number, dz: number) => void;
   onDriveInput: (steer: number, gas: boolean, brake: boolean) => void;
   onSetGear: (g: 'D' | 'R' | 'P') => void;
@@ -101,6 +104,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onOpenPhone,
   onToggleDecorate,
   onDismissGps,
+  onMap,
+  onPause,
   onJoystickMove,
   onDriveInput,
   onSetGear,
@@ -202,46 +207,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference - (energyPct / 100) * circumference;
 
-  // Objective banner calculation
-  let objectiveText: string | null = null;
-  let objectiveDist: number | null = null;
-  let objectiveAngle = 0;
-
-  if (state.scene === 'outdoors') {
-    if (state.onboardingStep === 0 && !state.hasKeys) {
-      objectiveText = 'Hopkins Lettings: collect your keys';
-      const b = TOWN_BUILDINGS.find((x) => x.id === 'hopkins_lettings');
-      if (b) {
-        const dx = b.doorX - state.playerPos.x;
-        const dz = b.doorZ - state.playerPos.z;
-        objectiveDist = Math.round(Math.hypot(dx, dz) * 1.8);
-        objectiveAngle = (Math.atan2(dx, -dz) * 180) / Math.PI;
-      }
-    } else if (state.onboardingStep === 1 && state.hasKeys) {
-      objectiveText = '13 Kindlewick: let yourself in';
-      const b = TOWN_BUILDINGS.find((x) => x.id === 'home_13');
-      if (b) {
-        const dx = b.doorX - state.playerPos.x;
-        const dz = b.doorZ - state.playerPos.z;
-        objectiveDist = Math.round(Math.hypot(dx, dz) * 1.8);
-        objectiveAngle = (Math.atan2(dx, -dz) * 180) / Math.PI;
-      }
-    } else if (state.trainCab.signedOn && !state.trainCab.boarded) {
-      objectiveText = 'Platform 2: climb into the cab of your unit';
-      const dx = 38 - state.playerPos.x;
-      const dz = -44 - state.playerPos.z;
-      objectiveDist = Math.round(Math.hypot(dx, dz) * 1.8);
-      objectiveAngle = (Math.atan2(dx, -dz) * 180) / Math.PI;
-    } else if (state.gpsTargetId) {
-      const b = TOWN_BUILDINGS.find((x) => x.id === state.gpsTargetId);
-      if (b) {
-        objectiveText = `${b.name} · ${b.address}`;
-        const dx = b.doorX - state.playerPos.x;
-        const dz = b.doorZ - state.playerPos.z;
-        objectiveDist = Math.round(Math.hypot(dx, dz) * 1.8);
-        objectiveAngle = (Math.atan2(dx, -dz) * 180) / Math.PI;
-      }
-    }
+  // Keep story prompts independent of the active route. Navigation owns
+  // distances and headings, including when a player takes a side trip.
+  let objectiveText = '';
+  const onWalk = state.townWalk?.day === state.day && WALK_STOPS[state.townWalk.stamps]?.id === state.gpsTargetId;
+  if (state.scene === 'outdoors' && !onWalk) {
+    if (state.onboardingStep === 0 && !state.hasKeys) objectiveText = 'Collect your keys at Hopkins Lettings';
+    else if (state.onboardingStep === 1 && state.hasKeys) objectiveText = 'Let yourself into 13 Kindlewick';
+    else if (state.trainCab.signedOn && !state.trainCab.boarded) objectiveText = 'Board your train at Platform 2';
   }
 
   const isDrivingVehicle =
@@ -281,10 +254,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* === TOP BAR === */}
       <div className="relative p-3 sm:p-4 landscape:p-2 flex items-start justify-between gap-2">
-        {/* Top-Left White Rounded Status Pill */}
+        {/* Clock and player status */}
         <div
           onClick={handlePillTap}
-          className="pointer-events-auto bg-[#fbf9f4] rounded-2xl shadow-lg px-3.5 py-2.5 landscape:px-2.5 landscape:py-1.5 border border-black/8 min-w-[162px] cursor-pointer"
+          className="town-status pointer-events-auto bg-[#fbf9f4] rounded-2xl shadow-lg px-3.5 py-2.5 landscape:px-2.5 landscape:py-1.5 border border-black/8 min-w-[162px] cursor-pointer"
         >
           <div className="flex items-center gap-3">
             {/* Circular Wellbeing Arc */}
@@ -377,38 +350,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           ) : null}
         </div>
 
-        {/* Top-Center Green Turn-by-Turn GPS Banner (when navigating outdoors) */}
-        {state.scene === 'outdoors' && state.gpsTargetId && !isTrainCab && (() => {
-          const targetB = TOWN_BUILDINGS.find((x) => x.id === state.gpsTargetId);
-          if (!targetB) return null;
-          const dx = targetB.doorX - state.playerPos.x;
-          const dz = targetB.doorZ - state.playerPos.z;
-          const meters = Math.round(Math.hypot(dx, dz) * 1.8);
-          const dirWord =
-            Math.abs(dx) > Math.abs(dz)
-              ? dx > 0
-                ? 'Head East'
-                : 'Head West'
-              : dz > 0
-              ? 'Head South'
-              : 'Head North';
-          return (
-            <div className="hidden md:flex items-center gap-2.5 bg-[#1b5e3c] text-white px-4 py-2 rounded-2xl shadow-xl border border-white/20 pointer-events-auto">
-              <div className="w-7 h-7 rounded-xl bg-white/15 flex items-center justify-center">
-                <Navigation className="w-4 h-4 text-[#fde047]" style={{ transform: `rotate(${(Math.atan2(dx, -dz) * 180) / Math.PI}deg)` }} />
-              </div>
-              <div className="leading-tight">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">
-                  {dirWord} · {meters} m
-                </p>
-                <p className="text-xs font-extrabold">{targetB.name}</p>
-              </div>
-              <button onClick={onDismissGps} className="p-1 text-white/70 hover:text-white cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          );
-        })()}
+        {state.scene === 'outdoors' && (
+          <TownNavigation state={state} open={onMap} clear={onDismissGps}/>
+        )}
 
         {/* Center Train Ride Score Pill when in Train Cab */}
         {isTrainCab && (
@@ -458,7 +402,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         })()}
 
         {/* Top-Right Action Buttons */}
-        <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="town-controls flex items-center gap-2 pointer-events-auto">
+          <button title="Pause game (Esc)" onClick={onPause}
+            className="w-10 h-10 rounded-xl bg-[#153c33] flex items-center justify-center text-white cursor-pointer shadow">
+            <Pause className="w-4 h-4" fill="currentColor"/>
+          </button>
           {state.scene === 'home' &&
             getPropertyStoreys(state.viewingPropertyId || state.currentHomeId) === 2 &&
             onToggleFloor && (
@@ -475,7 +423,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 title="Switch floor (Downstairs / Upstairs)"
               >
                 <Layers className="w-4 h-4" />
-                <span>{state.currentFloor === 1 ? 'Upstairs' : 'Downstairs'}</span>
+                <span className="max-sm:hidden">{state.currentFloor === 1 ? 'Upstairs' : 'Downstairs'}</span>
               </button>
             )}
 
@@ -522,7 +470,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   onRotateCamera();
                 }}
                 className="w-11 h-11 rounded-2xl bg-[#22543d] hover:bg-[#1a4330] text-white shadow-lg flex items-center justify-center border border-white/15 transition cursor-pointer"
-                title="Rotate camera 90° (Q/E)"
+                title="Rotate camera 90° (Q/R)"
               >
                 <Camera className="w-5 h-5" />
               </button>
@@ -531,7 +479,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           <button
             onClick={handleToggleFullscreen}
-            className="w-11 h-11 landscape:w-9 landscape:h-9 rounded-2xl bg-[#1e3a5f] hover:bg-[#172e4c] text-white shadow-lg flex items-center justify-center border border-white/15 transition cursor-pointer"
+            className="town-fullscreen w-11 h-11 landscape:w-9 landscape:h-9 rounded-2xl bg-[#1e3a5f] hover:bg-[#172e4c] text-white shadow-lg flex items-center justify-center border border-white/15 transition cursor-pointer"
             title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
           >
             {isFullscreen ? <Minimize2 className="w-5 h-5 landscape:w-4 landscape:h-4" /> : <Maximize2 className="w-5 h-5 landscape:w-4 landscape:h-4" />}
@@ -556,7 +504,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       </div>
 
       {/* === STACKED TOAST NOTIFICATIONS === */}
-      <div className="px-4 flex flex-col items-center gap-2 mt-1">
+      <div className={`px-4 flex flex-col items-center gap-2 mt-1 ${state.scene === 'outdoors' ? 'town-toasts' : ''}`}>
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -928,30 +876,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         );
       })()}
 
-      {/* === YELLOW OBJECTIVE BANNER === */}
-      {objectiveText && !decoratingMode && !isTrainCab && !isScenicTrain && !state.seatedAt && (
-        <div className="fixed bottom-24 sm:bottom-8 landscape:bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto">
-          <div className="bg-[#fbf9f4] border-[3px] border-[#eab308] rounded-2xl shadow-xl px-4 py-2.5 landscape:px-3 landscape:py-1.5 flex items-center gap-3 max-w-xs sm:max-w-sm">
-            <div
-              className="w-8 h-8 rounded-full bg-[#1a1f24] text-[#eab308] flex items-center justify-center shrink-0"
-              style={{ transform: `rotate(${objectiveAngle}deg)` }}
-            >
-              <Navigation className="w-4 h-4 fill-current" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-extrabold text-[#1a1f24] leading-snug truncate">{objectiveText}</p>
-              {objectiveDist !== null && <p className="text-[11px] font-bold text-[#525b66]">{objectiveDist} m</p>}
-            </div>
-            {state.gpsTargetId && state.onboardingStep >= 2 && (
-              <button
-                onClick={onDismissGps}
-                className="p-1 text-[#64748b] hover:text-[#1a1f24] cursor-pointer"
-                title="Clear directions"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+      {objectiveText && !decoratingMode && !isDrivingVehicle && !state.seatedAt && (
+        <div className="fixed bottom-52 sm:bottom-5 landscape:bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full bg-[#112d29]/90 border border-white/25 text-white shadow-lg px-4 py-2.5 text-xs font-bold max-w-[56vw] w-max">
+          <Crosshair size={15} className="text-amber-300 shrink-0"/>{objectiveText}
         </div>
       )}
 

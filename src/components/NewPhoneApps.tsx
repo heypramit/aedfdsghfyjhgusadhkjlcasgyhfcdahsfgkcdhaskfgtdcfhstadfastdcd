@@ -28,7 +28,8 @@ import {
   Wind,
 } from 'lucide-react';
 import { BillingCycle, BillRecord, GameState, PaymentMethod, Weather } from '../types/game';
-import { TOWN_BUILDINGS, formatTime, getDayName } from '../data/worldData';
+import { stampsToday, startWalk, WALK_REWARD, WALK_STOPS } from '../data/townWalk';
+import { TOWN_BUILDINGS, formatTime, getDayName, isBuildingOpen } from '../data/worldData';
 import { STORY_CHAPTERS } from '../data/extendedData';
 import {
   INTERNATIONAL_DESTINATIONS,
@@ -36,6 +37,7 @@ import {
   MOBILE_RECHARGE_PLANS,
   buildWeatherForecast,
   computeRoadRoute,
+  STREET_SEGMENTS,
   getKettleNetCyclePrice,
 } from '../data/systemsData';
 import { PaymentGatewayModal } from './PaymentGatewayModal';
@@ -1190,6 +1192,7 @@ export const BillsAppView: React.FC<NewAppProps> = ({
 // =========================================================================
 export const MapAppView: React.FC<NewAppProps> = ({
   state,
+  updateState,
   onSetGps,
   onOpenApp,
   onClosePhone,
@@ -1198,7 +1201,12 @@ export const MapAppView: React.FC<NewAppProps> = ({
   const [filter, setFilter] = useState<'all' | 'homes' | 'business' | 'shops' | 'transit' | 'parking'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(state.gpsTargetId || 'hopkins_lettings');
-  const [zoom, setZoom] = useState<number>(1.05);
+  const [zoom, setZoom] = useState<number>(1);
+  const stamps = stampsToday(state);
+  const [openOnly, setOpenOnly] = useState(false);
+  const localTime = state.hour + state.minute / 60;
+  const open247 = state.sandbox.open247;
+
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragOrigin, setDragOrigin] = useState<{ mx: number; my: number; px: number; py: number } | null>(null);
 
@@ -1226,6 +1234,7 @@ export const MapAppView: React.FC<NewAppProps> = ({
     ]);
     const q = searchQuery.trim().toLowerCase();
     return TOWN_BUILDINGS.filter((b) => {
+      if (openOnly && !isBuildingOpen(b, localTime, open247)) return false;
       if (q && !b.name.toLowerCase().includes(q) && !b.address.toLowerCase().includes(q)) return false;
       if (filter === 'all') return true;
       if (filter === 'homes') return b.category === 'home' || b.category === 'to_let' || b.category === 'for_sale';
@@ -1235,11 +1244,10 @@ export const MapAppView: React.FC<NewAppProps> = ({
       if (filter === 'parking') return b.id === 'public_garage' || b.category === 'home' || b.category === 'to_let' || b.category === 'for_sale';
       return true;
     });
-  }, [filter, searchQuery]);
+  }, [filter, searchQuery, openOnly, localTime, open247]);
 
-  // Coordinate mapping: World x in [-72, 70], z in [-52, 64] -> SVG [0..340, 0..310]
-  const toSvgX = (wx: number) => ((wx + 72) / 142) * 340;
-  const toSvgY = (wz: number) => ((wz + 52) / 116) * 310;
+  const toSvgX = (wx: number) => 170 + wx * 1.4;
+  const toSvgY = (wz: number) => 140 + wz * 1.4;
 
   const polylineStr = route.points.map((p) => `${toSvgX(p.x).toFixed(1)},${toSvgY(p.z).toFixed(1)}`).join(' ');
 
@@ -1264,7 +1272,7 @@ export const MapAppView: React.FC<NewAppProps> = ({
 
   const adjustZoom = (delta: number) => {
     setZoom((prev) => {
-      const next = Math.max(1, Math.min(2.6, +(prev + delta).toFixed(2)));
+      const next = Math.max(1, Math.min(3.8, +(prev + delta).toFixed(2)));
       setPan((p) => clampPan(p.x, p.y, next));
       return next;
     });
@@ -1273,9 +1281,9 @@ export const MapAppView: React.FC<NewAppProps> = ({
   const recenterOnPlayer = () => {
     const px = toSvgX(state.playerPos.x);
     const py = toSvgY(state.playerPos.z);
-    const nextZ = 1.5;
+    const nextZ = 2.6;
     setZoom(nextZ);
-    setPan(clampPan((170 - px) * nextZ * 0.55, (155 - py) * nextZ * 0.55, nextZ));
+    setPan(clampPan((170 - px) * nextZ, (155 - py) * nextZ, nextZ));
   };
 
   const vw = 340 / zoom;
@@ -1298,14 +1306,39 @@ export const MapAppView: React.FC<NewAppProps> = ({
 
   return (
     <div className="p-3 space-y-2.5 pb-6">
-      {/* Google Maps-style Search Pill */}
+      {state.scene === 'outdoors' && (
+        <button
+          type="button"
+          disabled={stamps === WALK_STOPS.length || !!state.activeScranGig}
+          onClick={() => {
+            updateState(startWalk);
+            const stop = WALK_STOPS[stamps];
+            if (Math.hypot(state.playerPos.x-stop.doorX,state.playerPos.z-stop.doorZ)>2.25) {
+              pushToast('Walk to the marked entrance at ' + stop.name + ' to collect a stamp.');
+            }
+            onClosePhone();
+          }}
+          className="w-full rounded-2xl px-3 py-2.5 bg-[#15483e] text-left text-white cursor-pointer disabled:cursor-default"
+        >
+          <span className="flex items-center justify-between text-xs font-black">
+            Riverside walk <span className="text-amber-200">{stamps}/3 · £{WALK_REWARD}</span>
+          </span>
+          <span className="block text-[11px] mt-1 text-emerald-100">
+            {stamps === WALK_STOPS.length ? 'Complete today · Return tomorrow'
+              : state.activeScranGig ? 'Available after your delivery'
+              : (stamps ? 'Resume' : 'Start') + ' · Visit three stops on foot by midnight →'}
+          </span>
+        </button>
+      )}
+      {/* Search by name or address */}
       <div className="flex items-center gap-2 bg-white rounded-2xl border border-[#d6cfc0] px-3 py-2 shadow-sm">
         <MapPin size={15} className="text-[#1a73e8] shrink-0" />
         <input
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search Kindlewick shops, flats, bus stops..."
-          className="flex-1 text-xs font-semibold text-slate-800 outline-none bg-transparent"
+          placeholder="Search by name or address"
+          onKeyDown={e => { if (e.key === 'Enter' && filteredBuildings.length) setSelectedId(filteredBuildings[0].id); }}
+          className="min-w-0 flex-1 text-xs font-semibold text-slate-800 outline-none bg-transparent"
         />
         {searchQuery && (
           <button
@@ -1317,8 +1350,21 @@ export const MapAppView: React.FC<NewAppProps> = ({
         )}
       </div>
 
+      {searchQuery.trim() && (
+        <div className="max-h-28 overflow-y-auto rounded-xl bg-white divide-y divide-slate-100">
+          {!filteredBuildings.length && <p className="px-3 py-2 text-xs text-slate-600">No matching places</p>}
+          {filteredBuildings.map(b => <button key={b.id} onClick={() => {setSelectedId(b.id); setSearchQuery('');}}
+            className="block w-full px-3 py-2 text-left text-xs font-bold text-slate-800 hover:bg-blue-50 cursor-pointer">
+            {b.name} <span className="text-slate-500 font-normal">{b.address}</span>
+          </button>)}
+        </div>
+      )}
       {/* Category Filter Chips */}
       <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+        <button aria-pressed={openOnly} onClick={() => setOpenOnly(!openOnly)}
+          className="shrink-0 px-2.5 rounded-full text-[11px] font-bold bg-white text-emerald-800 aria-pressed:bg-emerald-800 aria-pressed:text-white cursor-pointer">
+          Open now
+        </button>
         {([
           { id: 'all', label: 'All' },
           { id: 'homes', label: 'Homes' },
@@ -1366,82 +1412,21 @@ export const MapAppView: React.FC<NewAppProps> = ({
           {/* Eastern Kettle Meadows Estates Zone */}
           <rect x={toSvgX(36)} y={toSvgY(-28)} width={toSvgX(68) - toSvgX(36)} height={toSvgY(42) - toSvgY(-28)} rx={10} fill="#dfe9d7" />
 
-          {/* Lush Parks & Pond */}
-          <rect x={toSvgX(-21)} y={toSvgY(4)} width={40} height={46} rx={7} fill="#bfe0ac" stroke="#9ec989" strokeWidth="0.7" />
-          <ellipse cx={toSvgX(-12)} cy={toSvgY(15)} rx={7} ry={4.5} fill="#7cc4fa" stroke="#38bdf8" strokeWidth="0.7" />
-          <text x={toSvgX(-12)} y={toSvgY(21)} fontSize="4.6" fontWeight="700" fill="#2f6642" textAnchor="middle">Victoria Park</text>
-          <rect x={toSvgX(-23)} y={toSvgY(35)} width={46} height={24} rx={7} fill="#b7daa2" stroke="#9ec989" strokeWidth="0.7" />
-          <text x={toSvgX(-13)} y={toSvgY(40)} fontSize="4.4" fontWeight="700" fill="#2f6642" textAnchor="middle">Dog Park</text>
-
-          {/* Southern Kindlewick River */}
-          <path
-            d={`M -20 ${toSvgY(51)} Q ${toSvgX(-22)} ${toSvgY(47)} ${toSvgX(4)} ${toSvgY(52)} Q ${toSvgX(30)} ${toSvgY(56)} 360 ${toSvgY(49)}`}
-            fill="none"
-            stroke="#60a5fa"
-            strokeWidth="16"
-            strokeLinecap="round"
-          />
-          <path
-            d={`M -20 ${toSvgY(51)} Q ${toSvgX(-22)} ${toSvgY(47)} ${toSvgX(4)} ${toSvgY(52)} Q ${toSvgX(30)} ${toSvgY(56)} 360 ${toSvgY(49)}`}
-            fill="none"
-            stroke="#93c5fd"
-            strokeWidth="2.5"
-            strokeDasharray="6 6"
-          />
-          <text x={toSvgX(14)} y={toSvgY(53.5)} fontSize="4.8" fontWeight="800" fill="#1e40af" textAnchor="middle">
-            Kindlewick River
-          </text>
+          <rect x={toSvgX(-24)} y={toSvgY(5)} width={28} height={25} rx={4} fill="#bfe0ac" />
+          <ellipse cx={toSvgX(-14)} cy={toSvgY(13)} rx={5} ry={3} fill="#7cc4fa" />
+          <rect x={toSvgX(-24)} y={toSvgY(32)} width={28} height={27.5} rx={4} fill="#b7daa2" />
+          <path d={`M -20 ${toSvgY(64)} H 360`} fill="none" stroke="#79bfea" strokeWidth="11" />
 
           {/* Coastway Railway Tracks along North */}
           <line x1={-10} y1={toSvgY(-46)} x2={350} y2={toSvgY(-46)} stroke="#64748b" strokeWidth="3.6" />
           <line x1={-10} y1={toSvgY(-46)} x2={350} y2={toSvgY(-46)} stroke="#e2e8f0" strokeWidth="1.4" strokeDasharray="4 4" />
           <text x={toSvgX(-12)} y={toSvgY(-48)} fontSize="4.6" fontWeight="700" fill="#475569">COASTWAY RAIL LINE</text>
 
-          {/* Secondary Roads (Google Maps White w/ Grey Casing) */}
-          {[
-            [toSvgX(-52), toSvgY(-26), toSvgX(54), toSvgY(-26)], // Church Lane
-            [toSvgX(-54), toSvgY(28), toSvgX(56), toSvgY(28)], // Mill Road
-            [toSvgX(-28), toSvgY(-28), toSvgX(-28), toSvgY(58)], // Kindlewick + Bridge
-            [toSvgX(0), toSvgY(-28), toSvgX(0), toSvgY(56)], // Market Street + Footbridge
-            [toSvgX(28), toSvgY(-41), toSvgX(28), toSvgY(58)], // Station Road + Bridge
-            [toSvgX(54), toSvgY(-28), toSvgX(54), toSvgY(36)], // Kettle Meadows Ave
-          ].map(([x1, y1, x2, y2], idx) => (
-            <g key={`rd_${idx}`}>
-              <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#cbd5e1" strokeWidth="8.2" strokeLinecap="round" />
-              <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#ffffff" strokeWidth="6.2" strokeLinecap="round" />
-            </g>
+          {STREET_SEGMENTS.map(({start, end, name}, i) => (
+            <line key={i} x1={toSvgX(start.x)} x2={toSvgX(end.x)} y1={toSvgY(start.z)} y2={toSvgY(end.z)}
+              stroke={name === 'High Street' ? '#fdd870' : name.includes('Bridge') ? '#c1ad92' : '#fff'} strokeWidth="7" strokeLinecap="round" />
           ))}
-
-          {/* Arterial HIGH STREET (Google Maps Golden-Amber Highway) */}
-          <line x1={toSvgX(-66)} y1={toSvgY(0)} x2={toSvgX(62)} y2={toSvgY(0)} stroke="#d99b38" strokeWidth="10.4" strokeLinecap="round" />
-          <line x1={toSvgX(-66)} y1={toSvgY(0)} x2={toSvgX(62)} y2={toSvgY(0)} stroke="#fdd870" strokeWidth="8.2" strokeLinecap="round" />
-
-          {/* Roundabouts at Major Junctions */}
-          {[
-            [toSvgX(-28), toSvgY(0)],
-            [toSvgX(0), toSvgY(0)],
-            [toSvgX(28), toSvgY(0)],
-          ].map(([rx, ry], idx) => (
-            <g key={`rb_${idx}`}>
-              <circle cx={rx} cy={ry} r={6.4} fill="#fdd870" stroke="#d99b38" strokeWidth="1.2" />
-              <circle cx={rx} cy={ry} r={2.5} fill="#bfe0ac" stroke="#9ec989" strokeWidth="0.6" />
-            </g>
-          ))}
-
-          {/* Stone Bridge Deck Markers over Kindlewick River */}
-          {[toSvgX(-28), toSvgX(0), toSvgX(28)].map((bx, i) => (
-            <rect
-              key={`br_${i}`}
-              x={bx - 4.5}
-              y={toSvgY(47.5)}
-              width={9}
-              height={toSvgY(55) - toSvgY(47.5)}
-              rx={1.5}
-              fill="#d6cfc0"
-              stroke="#78716c"
-              strokeWidth="1"
-            />
-          ))}
+          <circle cx={toSvgX(0)} cy={toSvgY(28)} r={4.7} fill="#93b778"/>
 
           {/* Crisp Inline Street Labels */}
           <text x={toSvgX(-14)} y={toSvgY(0) + 1.8} fontSize="5.4" fontWeight="800" fill="#7c4a03" textAnchor="middle">HIGH STREET</text>
@@ -1469,26 +1454,14 @@ export const MapAppView: React.FC<NewAppProps> = ({
           >
             STATION RD
           </text>
-          <text
-            x={toSvgX(54)}
-            y={toSvgY(13)}
-            fontSize="4.6"
-            fontWeight="700"
-            fill="#475569"
-            textAnchor="middle"
-            transform={`rotate(-90 ${toSvgX(54)} ${toSvgY(13)})`}
-          >
-            MEADOWS AVE
-          </text>
-
           {/* Building Footprints */}
           {TOWN_BUILDINGS.filter(
             (b) => b.category !== 'bus_stop' && b.id !== 'victoria_park' && b.id !== 'kettle_dog_park' && b.id !== 'river_bridge_overlook'
           ).map((b) => {
             const x = toSvgX(b.x - b.w / 2);
             const y = toSvgY(b.z - b.d / 2);
-            const w = Math.max(7, (b.w / 142) * 340);
-            const h = Math.max(6, (b.d / 116) * 310);
+            const w = b.w * 1.4;
+            const h = b.d * 1.4;
             const isSel = b.id === selectedBuilding.id;
             return (
               <rect
@@ -1635,7 +1608,9 @@ export const MapAppView: React.FC<NewAppProps> = ({
             <div className="text-[11px] text-slate-500 mt-0.5">{selectedBuilding.address}</div>
           </div>
           <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-[#1a73e8] border border-blue-200">
-            {selectedBuilding.category.replace('_', ' ')}
+            {selectedBuilding.openHour !== undefined
+              ? (isBuildingOpen(selectedBuilding, localTime, open247) ? 'Open' : 'Closed')
+              : selectedBuilding.category.replace('_', ' ')}
           </span>
         </div>
 
@@ -1672,7 +1647,7 @@ export const MapAppView: React.FC<NewAppProps> = ({
           <button
             onClick={() => {
               onSetGps(selectedBuilding.id);
-              pushToast(`🔵 Route started to ${selectedBuilding.name} — follow the blue street line!`, 'green', '🗺️');
+              pushToast(`Follow the blue rings to ${selectedBuilding.name}.`, 'green', '🗺️');
               onClosePhone();
             }}
             className="flex-1 py-2.5 rounded-xl bg-[#1a73e8] hover:bg-[#1557b0] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
