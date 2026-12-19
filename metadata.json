@@ -1,0 +1,6 @@
+{
+  "name": "Kettle Street",
+  "description": "A cozy 3D isometric British life-simulation game set in Kettleby and Saundersby.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
