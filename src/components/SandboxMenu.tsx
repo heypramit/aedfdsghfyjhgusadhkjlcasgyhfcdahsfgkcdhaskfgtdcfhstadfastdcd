@@ -366,7 +366,7 @@ export const SandboxMenu: React.FC<SandboxMenuProps> = ({
         >
           <GripVertical className="w-3.5 h-3.5 text-[#fbbf24]/65 -ml-1" />
           <Wrench className="w-3.5 h-3.5" />
-          <span>SANDBOX</span>
+          <span className="hidden sm:inline">SANDBOX</span>
           <ChevronDown className="w-3.5 h-3.5 opacity-80" />
         </button>
       ) : (

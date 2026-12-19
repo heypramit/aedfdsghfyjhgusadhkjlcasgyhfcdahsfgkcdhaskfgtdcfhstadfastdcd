@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { asphalt, contactPatch, foundationShadows, grain, growCanopies, ripples, streetSlab, windowGlass } from './townSurfaces';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CharacterConfig, GameState, OwnedVehicle, PlacedFurniture, SceneMode, SeatTarget, StreetNpcProfile, TrainModelId } from '../types/game';
 import { DOORSTEP_CATALOG, STREET_NPC_ROSTER, TOWN_BUILDINGS, TownBuilding } from '../data/worldData';
@@ -44,12 +46,12 @@ function createBrickTexture(baseHex: string): THREE.CanvasTexture {
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#c4bdb0'; // crisp lime mortar
+  ctx.fillStyle = '#978979'; // crisp lime mortar
   ctx.fillRect(0, 0, 256, 256);
 
   const base = new THREE.Color(baseHex);
-  const rows = 12;
-  const cols = 6;
+  const rows = 16;
+  const cols = 8;
   const rh = 256 / rows;
   const cw = 256 / cols;
   for (let r = 0; r < rows; r++) {
@@ -58,17 +60,18 @@ function createBrickTexture(baseHex: string): THREE.CanvasTexture {
       const shade = 0.86 + (((r * 17 + c * 11) & 15) / 15) * 0.24;
       const col = base.clone().multiplyScalar(shade);
       ctx.fillStyle = `#${col.getHexString()}`;
-      ctx.fillRect(c * cw + offset + 2, r * rh + 2, cw - 4, rh - 4);
+      ctx.fillRect(c * cw + offset + 1, r * rh + 1, cw - 2, rh - 2);
       // Crisp top highlight bevel
       ctx.fillStyle = 'rgba(255,255,255,0.08)';
       ctx.fillRect(c * cw + offset + 2, r * rh + 2, cw - 4, 2);
     }
   }
+  grain(ctx, 24);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2.2, 1.8);
+  tex.repeat.set(2.6, 2.1);
   tex.anisotropy = 8;
   return tex;
 }
@@ -100,30 +103,7 @@ function createRoofTileTexture(baseHex: string): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2.8, 2.4);
-  tex.anisotropy = 8;
-  return tex;
-}
-
-function createAsphaltTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#2d3138';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1200; i++) {
-    const x = (i * 53) % 256;
-    const y = (i * 97) % 256;
-    const v = 38 + (i % 18);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
-    ctx.fillRect(x, y, 2, 2);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(16, 2);
+  tex.repeat.set(1, 1);
   tex.anisotropy = 8;
   return tex;
 }
@@ -158,7 +138,7 @@ function createPavementTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(14, 3);
+  grain(ctx, 22);
   tex.anisotropy = 8;
   return tex;
 }
@@ -209,7 +189,8 @@ function createGrassTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 22);
+  grain(ctx, 20);
+  tex.repeat.set(35, 34);
   tex.anisotropy = 8;
   return tex;
 }
@@ -1115,6 +1096,13 @@ export function resolveInteriorCollision(
   return { x, z, hit };
 }
 
+const wardrobeShapes = new Map<string, THREE.BufferGeometry>();
+function tailored(w: number, h: number, d: number, bevel = Math.min(w,h,d) * 0.41) {
+  const key = [w,h,d,bevel].join('/');
+  if (!wardrobeShapes.has(key)) wardrobeShapes.set(key, new RoundedBoxGeometry(w, h, d, 1, bevel));
+  return wardrobeShapes.get(key)!;
+}
+
 export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
   const root = new THREE.Group();
   const hScale = cfg.height === 'Shorter' ? 0.91 : cfg.height === 'Taller' ? 1.09 : 1.0;
@@ -1129,30 +1117,30 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
   const eyeMat = new THREE.MeshStandardMaterial({ color: cfg.eyeColor || '#1b1d20', roughness: 0.3 });
 
   const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.14 * wScale, 0.72, 0);
-  const lLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18 * wScale, 0.62, 0.2), bottomMat);
-  lLegMesh.position.y = -0.31;
+  leftLeg.position.set(-0.107 * wScale, 0.76, 0);
+  const lLegMesh = new THREE.Mesh(tailored(0.18 * wScale, 0.69, 0.205), bottomMat);
+  lLegMesh.position.y = -0.33;
   lLegMesh.castShadow = true;
   leftLeg.add(lLegMesh);
-  const lShoe = new THREE.Mesh(new THREE.BoxGeometry(0.2 * wScale, 0.12, 0.28), shoeMat);
-  lShoe.position.set(0, -0.66, 0.04);
+  const lShoe = new THREE.Mesh(tailored(0.2 * wScale, 0.12, 0.28), shoeMat);
+  lShoe.position.set(0, -0.70, 0.047);
   leftLeg.add(lShoe);
   leftLeg.name = 'leftLeg';
   root.add(leftLeg);
 
   const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.14 * wScale, 0.72, 0);
-  const rLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18 * wScale, 0.62, 0.2), bottomMat);
-  rLegMesh.position.y = -0.31;
+  rightLeg.position.set(0.107 * wScale, 0.76, 0);
+  const rLegMesh = new THREE.Mesh(tailored(0.18 * wScale, 0.69, 0.205), bottomMat);
+  rLegMesh.position.y = -0.33;
   rLegMesh.castShadow = true;
   rightLeg.add(rLegMesh);
-  const rShoe = new THREE.Mesh(new THREE.BoxGeometry(0.2 * wScale, 0.12, 0.28), shoeMat);
-  rShoe.position.set(0, -0.66, 0.04);
+  const rShoe = new THREE.Mesh(tailored(0.2 * wScale, 0.12, 0.28), shoeMat);
+  rShoe.position.set(0, -0.70, 0.047);
   rightLeg.add(rShoe);
   rightLeg.name = 'rightLeg';
   root.add(rightLeg);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52 * wScale, 0.62, 0.28), topMat);
+  const torso = new THREE.Mesh(tailored(0.486 * wScale, 0.65, 0.31), topMat);
   torso.position.y = 1.03;
   torso.castShadow = true;
   root.add(torso);
@@ -1160,25 +1148,25 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
   if (cfg.topPattern === 'Stripes') {
     const stripeMat = new THREE.MeshStandardMaterial({ color: '#f6f3eb', roughness: 0.7 });
     for (let i = 0; i < 3; i++) {
-      const s = new THREE.Mesh(new THREE.BoxGeometry(0.54 * wScale, 0.06, 0.3), stripeMat);
+      const s = new THREE.Mesh(tailored(0.49 * wScale, 0.052, 0.319), stripeMat);
       s.position.y = 0.85 + i * 0.16;
       root.add(s);
     }
   }
   if (cfg.topStyle === 'Coat' || cfg.topStyle === 'Jacket') {
-    const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 0.3), darkMat);
+    const lapel = new THREE.Mesh(tailored(0.12, 0.56, 0.3), darkMat);
     lapel.position.y = 1.01;
     root.add(lapel);
   } else if (cfg.topStyle === 'Suit') {
-    const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.38, 0.295), new THREE.MeshStandardMaterial({ color: '#f8fafc' }));
+    const shirtV = new THREE.Mesh(tailored(0.16, 0.38, 0.295), new THREE.MeshStandardMaterial({ color: '#f8fafc' }));
     shirtV.position.set(0, 1.12, 0.01);
-    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.31), new THREE.MeshStandardMaterial({ color: '#b91c1c' }));
+    const tie = new THREE.Mesh(tailored(0.05, 0.34, 0.31), new THREE.MeshStandardMaterial({ color: '#b91c1c' }));
     tie.position.set(0, 1.06, 0.015);
     root.add(shirtV, tie);
   } else if (cfg.topStyle === 'Hoodie') {
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.42 * wScale, 0.18, 0.22), topMat);
+    const hood = new THREE.Mesh(tailored(0.42 * wScale, 0.18, 0.22), topMat);
     hood.position.set(0, 1.32, -0.14);
-    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.32 * wScale, 0.18, 0.04), topMat);
+    const pocket = new THREE.Mesh(tailored(0.32 * wScale, 0.18, 0.04), topMat);
     pocket.position.set(0, 0.84, 0.15);
     root.add(hood, pocket);
   }
@@ -1186,30 +1174,30 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
   // Accessories on torso/neck/back
   if (cfg.accessory === 'Scarf') {
     const scarfMat = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.85 });
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.46 * wScale, 0.12, 0.36), scarfMat);
+    const collar = new THREE.Mesh(tailored(0.46 * wScale, 0.12, 0.36), scarfMat);
     collar.position.set(0, 1.33, 0);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.34, 0.06), scarfMat);
+    const tail = new THREE.Mesh(tailored(0.13, 0.34, 0.06), scarfMat);
     tail.position.set(0.12, 1.14, 0.16);
     root.add(collar, tail);
   } else if (cfg.accessory === 'Backpack') {
     const packMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.75 });
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.48, 0.22), packMat);
+    const pack = new THREE.Mesh(tailored(0.4, 0.48, 0.22), packMat);
     pack.position.set(0, 1.04, -0.22);
     pack.castShadow = true;
     root.add(pack);
   }
 
   const leftArm = new THREE.Group();
-  leftArm.position.set(-0.34 * wScale, 1.28, 0);
-  const lArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.15 * wScale, 0.52, 0.16), topMat);
+  leftArm.position.set(-0.291 * wScale, 1.255, 0);
+  const lArmMesh = new THREE.Mesh(tailored(0.15 * wScale, 0.52, 0.16), topMat);
   lArmMesh.position.y = -0.24;
   lArmMesh.castShadow = true;
   leftArm.add(lArmMesh);
-  const lHand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), skinMat);
+  const lHand = new THREE.Mesh(tailored(0.12, 0.12, 0.12), skinMat);
   lHand.position.y = -0.52;
   leftArm.add(lHand);
   if (cfg.accessory === 'Watch') {
-    const watch = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.06, 0.18), new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.7, roughness: 0.3 }));
+    const watch = new THREE.Mesh(tailored(0.17, 0.06, 0.18), new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.7, roughness: 0.3 }));
     watch.position.y = -0.44;
     leftArm.add(watch);
   }
@@ -1217,37 +1205,49 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
   root.add(leftArm);
 
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.34 * wScale, 1.28, 0);
-  const rArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.15 * wScale, 0.52, 0.16), topMat);
+  rightArm.position.set(0.291 * wScale, 1.255, 0);
+  const rArmMesh = new THREE.Mesh(tailored(0.15 * wScale, 0.52, 0.16), topMat);
   rArmMesh.position.y = -0.24;
   rArmMesh.castShadow = true;
   rightArm.add(rArmMesh);
-  const rHand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), skinMat);
+  const rHand = new THREE.Mesh(tailored(0.12, 0.12, 0.12), skinMat);
   rHand.position.y = -0.52;
   rightArm.add(rHand);
   rightArm.name = 'rightArm';
   root.add(rightArm);
 
   const head = new THREE.Group();
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.102,0.115,0.16,10), skinMat);
+  neck.position.y = 1.36;
+  root.add(neck);
   head.position.y = 1.56;
-  const headMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.42, 0.4), skinMat);
+  head.scale.set(0.84, 0.88, 0.86);
+  for (const sign of [-1, 1]) {
+    const ear = new THREE.Mesh(tailored(0.063,0.107,0.062),skinMat);
+    ear.position.set(sign*0.193, -0.003, -0.003);
+    head.add(ear);
+  }
+  const nose = new THREE.Mesh(tailored(0.052, 0.063, 0.058), skinMat);
+  nose.position.set(0, -0.021, 0.203);
+  head.add(nose);
+  const headMesh = new THREE.Mesh(tailored(0.4, 0.42, 0.4), skinMat);
   headMesh.castShadow = true;
   head.add(headMesh);
 
-  const lEye = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.06, 0.04), eyeMat);
+  const lEye = new THREE.Mesh(tailored(0.042, 0.052, 0.039), eyeMat);
   lEye.position.set(-0.09, 0.03, 0.2);
   head.add(lEye);
-  const rEye = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.06, 0.04), eyeMat);
+  const rEye = new THREE.Mesh(tailored(0.042, 0.052, 0.039), eyeMat);
   rEye.position.set(0.09, 0.03, 0.2);
   head.add(rEye);
 
   // Subtle expression mouth/brows
   if (cfg.expression === 'Cheerful' || cfg.expression === 'Friendly') {
-    const smile = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.025, 0.03), new THREE.MeshStandardMaterial({ color: '#7c2d12' }));
+    const smile = new THREE.Mesh(tailored(0.12, 0.025, 0.03), new THREE.MeshStandardMaterial({ color: '#7c2d12' }));
     smile.position.set(0, -0.09, 0.2);
     head.add(smile);
   } else if (cfg.expression === 'Focused' || cfg.expression === 'Cool') {
-    const browL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.03), hairMat);
+    const browL = new THREE.Mesh(tailored(0.08, 0.02, 0.03), hairMat);
     browL.position.set(-0.09, 0.09, 0.205);
     const browR = browL.clone();
     browR.position.x = 0.09;
@@ -1256,7 +1256,7 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
 
   if (cfg.accessory === 'Headphones') {
     const hpMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.4, roughness: 0.35 });
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.08), hpMat);
+    const band = new THREE.Mesh(tailored(0.46, 0.06, 0.08), hpMat);
     band.position.set(0, 0.24, 0);
     const earL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 10), hpMat);
     earL.rotation.z = Math.PI / 2;
@@ -1272,28 +1272,29 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
       metalness: 0.4,
       roughness: 0.25,
     });
-    const lLens = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.04), gMat);
+    const lLens = new THREE.Mesh(tailored(0.13, 0.09, 0.04), gMat);
     lLens.position.set(-0.095, 0.03, 0.215);
-    const rLens = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.04), gMat);
+    const rLens = new THREE.Mesh(tailored(0.13, 0.09, 0.04), gMat);
     rLens.position.set(0.095, 0.03, 0.215);
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.025, 0.04), gMat);
+    const bridge = new THREE.Mesh(tailored(0.08, 0.025, 0.04), gMat);
     bridge.position.set(0, 0.04, 0.215);
     head.add(lLens, rLens, bridge);
   }
 
   if (cfg.facialHair !== 'None') {
     const beardH = cfg.facialHair === 'Full beard' ? 0.16 : cfg.facialHair === 'Stubble' ? 0.1 : 0.05;
-    const beard = new THREE.Mesh(new THREE.BoxGeometry(0.36, beardH, 0.08), hairMat);
+    const beard = new THREE.Mesh(tailored(0.36, beardH, 0.08), hairMat);
     beard.position.set(0, cfg.facialHair === 'Moustache' ? -0.05 : -0.13, 0.19);
     head.add(beard);
   }
 
   if (cfg.hairStyle !== 'Bald') {
-    const topCap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.16, 0.44), hairMat);
-    topCap.position.y = 0.2;
+    const topCap = new THREE.Mesh(tailored(0.432, 0.196, 0.438), hairMat);
+    topCap.position.y = 0.177;
+    if (cfg.hairStyle === 'Side parting') topCap.rotation.z = -0.115;
     head.add(topCap);
     const backHair = new THREE.Mesh(
-      new THREE.BoxGeometry(0.44, cfg.hairStyle === 'Long' || cfg.hairStyle === 'Bob' ? 0.46 : 0.26, 0.12),
+      tailored(0.44, cfg.hairStyle === 'Long' || cfg.hairStyle === 'Bob' ? 0.46 : 0.26, 0.12),
       hairMat
     );
     backHair.position.set(0, cfg.hairStyle === 'Long' ? -0.04 : 0.04, -0.19);
@@ -1308,7 +1309,7 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
       bun.position.set(0, 0.26, -0.22);
       head.add(bun);
     } else if (cfg.hairStyle === 'Pompadour') {
-      const pomp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.36), hairMat);
+      const pomp = new THREE.Mesh(tailored(0.34, 0.16, 0.36), hairMat);
       pomp.position.set(0, 0.27, 0.07);
       head.add(pomp);
     } else if (cfg.hairStyle === 'Ponytail') {
@@ -1325,9 +1326,9 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
       dome.position.y = 0.28;
       head.add(dome);
     } else if (cfg.hatStyle === 'Cap' || cfg.hatStyle === 'Flat cap') {
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 0.45), hatMat);
+      const crown = new THREE.Mesh(tailored(0.45, 0.14, 0.45), hatMat);
       crown.position.y = 0.25;
-      const brim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.22), hatMat);
+      const brim = new THREE.Mesh(tailored(0.42, 0.04, 0.22), hatMat);
       brim.position.set(0, 0.19, 0.26);
       head.add(crown, brim);
     } else if (cfg.hatStyle === 'Santa hat') {
@@ -1342,7 +1343,7 @@ export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
   }
 
   root.add(head);
-  root.scale.set(1, hScale, 1);
+  root.scale.set(0.94, hScale, 1);
   return root;
 }
 
@@ -1801,7 +1802,7 @@ export function buildVehicleMesh(
   const bodyW = isVan ? 1.94 : 1.9;
 
   // Lower sculpted chassis + side skirt + wheel arch flares
-  const body = new THREE.Mesh(new THREE.BoxGeometry(bodyW, bodyH, len), bodyMat);
+  const body = new THREE.Mesh(new RoundedBoxGeometry(bodyW, bodyH, len, 2, 0.18), bodyMat);
   body.position.y = isVan ? 1.08 : is4x4 ? 0.84 : 0.68;
   body.castShadow = true;
   body.receiveShadow = true;
@@ -1813,7 +1814,7 @@ export function buildVehicleMesh(
 
   // Sculpted hood bulge & front/rear bumpers
   if (!isVan) {
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(bodyW - 0.14, 0.14, 1.15), bodyMat);
+    const hood = new THREE.Mesh(new RoundedBoxGeometry(bodyW - 0.14, 0.14, 1.15, 2, 0.064), bodyMat);
     hood.position.set(0, body.position.y + bodyH / 2 + 0.03, len / 2 - 0.68);
     hood.rotation.x = 0.08;
     g.add(hood);
@@ -1839,10 +1840,10 @@ export function buildVehicleMesh(
     const cabY = is4x4 ? 1.66 : 1.35;
     const cabZ = is4x4 || isEstate ? -0.32 : -0.18;
     // Roof & glass cabin with crisp B-pillars and sloped front/rear windscreens
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.62, cabH, cabLen), bodyMat);
+    const cabin = new THREE.Mesh(new RoundedBoxGeometry(1.62, cabH, cabLen, 2, 0.145), bodyMat);
     cabin.position.set(0, cabY, cabZ);
     cabin.castShadow = true;
-    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(1.67, cabH * 0.68, cabLen - 0.22), glassMat);
+    const sideGlass = new THREE.Mesh(new RoundedBoxGeometry(1.67, cabH * 0.68, cabLen - 0.22, 2, 0.085), glassMat);
     sideGlass.position.set(0, cabY + 0.01, cabZ);
     const bPillar = new THREE.Mesh(new THREE.BoxGeometry(1.7, cabH * 0.72, 0.1), trimMat);
     bPillar.position.set(0, cabY + 0.01, cabZ - 0.04);
@@ -1856,7 +1857,7 @@ export function buildVehicleMesh(
 
     // Wing mirrors
     [-0.98, 0.98].forEach((mx) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.12), bodyMat);
+      const m = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.11, 0.12, 2, 0.046), bodyMat);
       m.position.set(mx, cabY - 0.22, cabZ + cabLen * 0.36);
       g.add(m);
     });
@@ -2032,6 +2033,24 @@ export class KettleTownEngine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
+  private perspective = new THREE.PerspectiveCamera(47, 1, 0.25, 205);
+  private activeCamera: THREE.Camera;
+  private glass = windowGlass();
+  private waterNormals = ripples();
+  private roadMat!: THREE.MeshStandardMaterial;
+  private pavement!: THREE.MeshStandardMaterial;
+  private parkGrass!: THREE.MeshStandardMaterial;
+  private playerShadow = contactPatch();
+  private sunlightOffset = new THREE.Vector3(28, 48, 24);
+  private lastPhase = '';
+  private baseSunIntensity = 1;
+  private flash = 0;
+  private rain!: THREE.LineSegments;
+  private isPaused = false;
+
+  public pause(value: boolean) { this.isPaused = value; }
+  public get heading() { return this.currentYaw; }
+
   private pmremGenerator: THREE.PMREMGenerator;
   private isSoftwareGl: boolean;
   private disposed = false;
@@ -2272,7 +2291,7 @@ export class KettleTownEngine {
     this.isSoftwareGl = glCtx ? detectSoftwareGL(glCtx) : false;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: initialState.settings.graphicsQuality !== 'Low',
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true,
     });
@@ -2281,8 +2300,8 @@ export class KettleTownEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && initialState.settings.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = initialState.settings.shadowsEnabled;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -2304,20 +2323,21 @@ export class KettleTownEngine {
       260
     );
 
+    this.activeCamera = this.camera;
+    this.perspective.aspect = aspect;
+    this.perspective.updateProjectionMatrix();
     this.hemiLight = new THREE.HemisphereLight('#e6f2ff', '#5d6b4c', 0.9);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight('#fff6e2', 1.5);
     this.sunLight.position.set(35, 55, 28);
-    if (!this.isSoftwareGl) {
-      this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(2048, 2048);
-      this.sunLight.shadow.camera.left = -52;
-      this.sunLight.shadow.camera.right = 52;
-      this.sunLight.shadow.camera.top = 52;
-      this.sunLight.shadow.camera.bottom = -52;
-      this.sunLight.shadow.bias = -0.0006;
-    }
+    this.sunLight.shadow.camera.left = this.sunLight.shadow.camera.bottom = -40;
+    this.sunLight.shadow.camera.right = this.sunLight.shadow.camera.top = 40;
+    this.sunLight.shadow.camera.far = 142;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+    this.sunLight.shadow.normalBias = 0.032;
+    this.sunLight.shadow.bias = -0.00023;
+    this.sunLight.shadow.radius = 1.45;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -2327,6 +2347,7 @@ export class KettleTownEngine {
     this.scene.add(this.interiorGroup);
     this.scene.add(this.trainGroup);
     this.outdoorsGroup.add(this.playerRoot);
+    this.playerRoot.add(this.playerShadow);
 
     // Build vehicle damage smoke puffs (hidden unless car hp < 40)
     const smokeMat = new THREE.MeshStandardMaterial({ color: '#4b5563', transparent: true, opacity: 0.7, roughness: 1 });
@@ -2380,6 +2401,8 @@ export class KettleTownEngine {
     this.renderer.setSize(w, h);
     const aspect = w / h;
     const frustum = 19;
+    this.perspective.aspect = aspect;
+    this.perspective.updateProjectionMatrix();
     this.camera.left = -frustum * aspect;
     this.camera.right = frustum * aspect;
     this.camera.top = frustum;
@@ -2388,7 +2411,7 @@ export class KettleTownEngine {
   };
 
   public rotateCamera(dir: 1 | -1 = 1) {
-    this.camAngleIndex = (this.camAngleIndex + dir + 4) % 4;
+    this.camAngleIndex += dir;
   }
 
   public adjustZoom(delta: number) {
@@ -2396,7 +2419,7 @@ export class KettleTownEngine {
   }
 
   public captureScreenshot(): string {
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.activeCamera);
     return this.renderer.domElement.toDataURL('image/jpeg', 0.85);
   }
 
@@ -2932,7 +2955,17 @@ export class KettleTownEngine {
   private applyVehicleLampState(root: THREE.Object3D | null | undefined, headlightsOn: boolean, allowBeams: boolean) {
     if (!root) return;
     const beams = root.getObjectByName('headlightBeams');
-    if (beams) beams.visible = headlightsOn && allowBeams;
+    if (beams) {
+      beams.visible = headlightsOn && allowBeams;
+      const dim = this.lastDaylight > 0.55;
+      beams.traverse(child => {
+        if (child instanceof THREE.Mesh || child instanceof THREE.Sprite) {
+          const mat = child.material;
+          mat.userData.fullBeam ??= mat.opacity;
+          mat.opacity = mat.userData.fullBeam * (dim ? 0.16 : 0.72);
+        }
+      });
+    }
     root.traverse((obj) => {
       if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
         if (obj.name === 'vehHeadlightLens') {
@@ -2950,7 +2983,7 @@ export class KettleTownEngine {
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     const grassTex = createGrassTexture();
     grassTex.anisotropy = maxAniso;
-    const asphaltTex = createAsphaltTexture();
+    const asphaltTex = asphalt();
     asphaltTex.anisotropy = maxAniso;
     const paveTex = createPavementTexture();
     paveTex.anisotropy = maxAniso;
@@ -2966,12 +2999,20 @@ export class KettleTownEngine {
     // 2. Road Network (Textured tarmac + paved stone sidewalks + crisp road markings)
     const roadMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: asphaltTex, roughness: 0.86 });
     const paveMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: paveTex, roughness: 0.9 });
+    this.roadMat = roadMat;
+    this.pavement = paveMat;
+    roadMat.bumpMap = asphaltTex;
+    roadMat.bumpScale = 0.045;
+    paveMat.bumpMap = paveTex;
+    paveMat.bumpScale = 0.052;
+    this.outdoorsGroup.add(foundationShadows(TOWN_BUILDINGS.filter(b =>
+      b.category !== 'bus_stop' && !['victoria_park', 'kettle_dog_park', 'river_bridge_overlook'].includes(b.id))));
     const kerbMat = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.85 });
     const yellowMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.65 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.65 });
 
     const addRoad = (x: number, z: number, w: number, d: number, pavePad = 3.4) => {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(w + pavePad, 0.14, d + pavePad), paveMat);
+      const p = new THREE.Mesh(streetSlab(w + pavePad, 0.14, d + pavePad, 3.25), paveMat);
       p.position.set(x, 0.04, z);
       p.receiveShadow = true;
       this.outdoorsGroup.add(p);
@@ -2980,7 +3021,7 @@ export class KettleTownEngine {
       kerb.position.set(x, 0.06, z);
       this.outdoorsGroup.add(kerb);
 
-      const r = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), roadMat);
+      const r = new THREE.Mesh(streetSlab(w, 0.12, d, 7.8), roadMat);
       r.position.set(x, 0.09, z);
       r.receiveShadow = true;
       this.outdoorsGroup.add(r);
@@ -3003,7 +3044,7 @@ export class KettleTownEngine {
     addRoad(100, 14.6, 6.4, 87);      // Eastgate Outer Boulevard (x = +100)
 
     // Station Car Park apron + bay lines + red-white barrier arm
-    const carPark = new THREE.Mesh(new THREE.BoxGeometry(30, 0.12, 12), roadMat);
+    const carPark = new THREE.Mesh(streetSlab(30, 0.12, 12, 7.8), roadMat);
     carPark.position.set(39, 0.09, -32.2);
     carPark.receiveShadow = true;
     this.outdoorsGroup.add(carPark);
@@ -3202,6 +3243,7 @@ export class KettleTownEngine {
       halo.position.set(lx + 0.65, 4.35, lz);
       halo.rotation.x = -Math.PI / 2;
       this.lampPools.push(halo);
+      post.castShadow = housing.castShadow = true;
       this.outdoorsGroup.add(base, post, neck, housing, head, halo);
 
       const pool = new THREE.Mesh(
@@ -3223,14 +3265,15 @@ export class KettleTownEngine {
       registerCircleCollider(lx, lz, 0.26, 'Streetlight Post');
     });
 
-    // Pooled dynamic warm-amber PointLights that follow the 4 nearest streetlamps around camera at night!
+    // Keep a small pool of local lights even on software renderers.
+    const poolSize = this.isSoftwareGl ? 2 : 4;
+    for (let i = 0; i < poolSize; i++) {
+      const pl = new THREE.PointLight('#ffcf90', 0, 15, 1.65);
+      pl.position.set(0, 4.2, 0);
+      this.outdoorsGroup.add(pl);
+      this.streetPointLights.push(pl);
+    }
     if (!this.isSoftwareGl) {
-      for (let i = 0; i < 4; i++) {
-        const pl = new THREE.PointLight('#ffcf6e', 0, 17, 1.6);
-        pl.position.set(0, 4.2, 0);
-        this.outdoorsGroup.add(pl);
-        this.streetPointLights.push(pl);
-      }
       this.playerHeadlightPoint = new THREE.PointLight('#fff6d6', 0, 18, 1.5);
       this.outdoorsGroup.add(this.playerHeadlightPoint);
     }
@@ -3336,7 +3379,7 @@ export class KettleTownEngine {
     this.outdoorsGroup.add(this.glintsGroup);
 
     // 14. Animated Blue Dotted Turn-by-Turn GPS Path
-    const dotGeo = new THREE.CircleGeometry(0.32, 12);
+    const dotGeo = new THREE.RingGeometry(0.105, 0.207, 20);
     const dotMat = new THREE.MeshBasicMaterial({ color: '#0ea5e9', transparent: true, opacity: 0.94, depthWrite: false });
     for (let i = 0; i < 48; i++) {
       const dot = new THREE.Mesh(dotGeo, dotMat);
@@ -3387,7 +3430,7 @@ export class KettleTownEngine {
     this.outdoorsGroup.add(this.pigeonsGroup);
 
     // 16. Weather particle field
-    const count = this.isSoftwareGl ? 180 : 420;
+    const count = this.isSoftwareGl ? 440 : 950;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 90;
@@ -3399,7 +3442,16 @@ export class KettleTownEngine {
     const pMat = new THREE.PointsMaterial({ color: '#ffffff', size: 0.35, transparent: true, opacity: 0.85 });
     this.weatherParticles = new THREE.Points(pGeo, pMat);
     this.weatherParticles.visible = false;
+    this.weatherParticles.frustumCulled = false;
     this.outdoorsGroup.add(this.weatherParticles);
+    const streaks = new THREE.BufferGeometry();
+    streaks.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 6), 3).setUsage(THREE.DynamicDrawUsage));
+    this.rain = new THREE.LineSegments(streaks, new THREE.LineBasicMaterial({
+      color: '#d9efff', transparent: true, opacity: 0.39, depthWrite: false,
+    }));
+    this.rain.frustumCulled = false;
+    this.rain.visible = false;
+    this.outdoorsGroup.add(this.rain);
   }
 
   private buildTownBuilding(b: TownBuilding, idx: number) {
@@ -3591,6 +3643,10 @@ export class KettleTownEngine {
       ? new THREE.MeshStandardMaterial({ color: '#ffffff', map: createBrickTexture(b.wallColor), roughness: 0.84 })
       : new THREE.MeshStandardMaterial({ color: b.wallColor, roughness: 0.78 });
 
+    if (wallMat.map) {
+      wallMat.bumpMap = wallMat.map;
+      wallMat.bumpScale = -0.055;
+    }
     // Kindlewick Station has a real open walk-through ticket concourse archway in the center (x=40.9..45.1) leading straight onto Platform 1!
     if (b.id === 'kettleby_station') {
       const wingW = (b.w - 4.2) / 2;
@@ -3760,6 +3816,15 @@ export class KettleTownEngine {
         bevelEnabled: false,
       });
       roofGeo.translate(0, 0, -(ridgeLen + 0.22) / 2);
+      // ExtrudeGeometry's side UVs follow each edge. Lay actual rows of
+      // slate parallel to the ridge, keeping a fixed tile size at every address.
+      const { position, uv, normal } = roofGeo.attributes;
+      for (let i = 0; i < position.count; i++) {
+        const u = Math.abs(normal.getZ(i)) > 0.9 ? position.getX(i) : position.getZ(i);
+        uv.setXY(i, u / 3.6, position.getY(i) / 2.4);
+      }
+      roofMat.bumpMap = roofMat.map;
+      roofMat.bumpScale = 0.09;
       const roof = new THREE.Mesh(roofGeo, roofMat);
       roof.position.y = b.h + 0.08;
       roof.rotation.y = isEastWestRidge ? Math.PI / 2 : 0;
@@ -3812,14 +3877,28 @@ export class KettleTownEngine {
         g.add(panel);
       }
 
-      const snowCap = new THREE.Mesh(
-        new THREE.BoxGeometry(b.w * 0.86, 0.14, b.d * 0.86),
-        new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.9 })
-      );
-      snowCap.position.y = b.h + roofH * 0.58;
-      snowCap.visible = false;
-      this.snowCapMeshes.push(snowCap);
-      g.add(snowCap);
+      // Two pitched snow surfaces, with the chimney and ridge still visible.
+      const run = span / 2 + 0.16;
+      const slope = Math.atan2(roofH, run);
+      const capGeo = new THREE.PlaneGeometry(ridgeLen + 0.18, Math.hypot(roofH, run) - 0.09);
+      const snow = new THREE.MeshStandardMaterial({
+        color: '#e0e8ee', roughness: 0.94, bumpMap: roofMat.map, bumpScale: 0.038,
+      });
+      for (const side of [-1, 1]) {
+        const cap = new THREE.Mesh(capGeo, snow);
+        cap.rotation.order = 'YXZ';
+        cap.rotation.x = -Math.PI / 2 + slope;
+        cap.rotation.y = (isEastWestRidge ? 0 : Math.PI/2) + (side < 0 ? Math.PI : 0);
+        const offset = side * run * 0.5;
+        cap.position.set(isEastWestRidge ? 0 : offset, b.h + roofH/2 + 0.115, isEastWestRidge ? offset : 0);
+        cap.receiveShadow = true;
+        this.snowCapMeshes.push(cap);
+        g.add(cap);
+        const gutter = new THREE.Mesh(new THREE.CylinderGeometry(0.066,0.066,ridgeLen+0.24,8), ridgeMat);
+        gutter.rotation[isEastWestRidge ? 'z' : 'x'] = Math.PI / 2;
+        gutter.position.set(isEastWestRidge ? 0 : side*run, b.h+0.06, isEastWestRidge ? side*run : 0);
+        g.add(gutter);
+      }
     }
 
     // Front face details: Recessed 4-Pane Sash Windows + Stone Lintels + Flower Boxes + Door + Fascia
@@ -3868,8 +3947,10 @@ export class KettleTownEngine {
 
     // Crisp 4-Pane Sash Windows with dark blue-slate glass, white mullions, lintels & sills
     const winMat = new THREE.MeshStandardMaterial({
-      color: '#34495e',
-      emissive: '#fbbf24',
+      color: '#849db6',
+      map: this.glass,
+      emissiveMap: this.glass,
+      emissive: idx % 3 === 0 ? '#ffdca5' : '#ffb466',
       emissiveIntensity: 0.08,
       roughness: 0.18,
       metalness: 0.35,
@@ -3911,8 +3992,13 @@ export class KettleTownEngine {
     const winCount = faceWidth >= 12 ? 5 : faceWidth >= 8.5 ? 4 : faceWidth >= 5.2 ? 2 : 2;
     for (let i = 0; i < winCount; i++) {
       const wx = ((i + 0.5) / winCount - 0.5) * (faceWidth - 1.3);
+      // Slim retail frontages need narrower windows to clear the doorway.
+      if (faceWidth < 5.2 && faceWidth >= 3.3 && b.category === 'shop') {
+        const outer = faceWidth / 2 - 0.22;
+        addSashWindow(Math.sign(wx)*(outer+0.80)/2, 1.45, outer-0.86, 1.46);
+      }
       const minDoorClearance = b.id === 'kettleby_station' ? 2.8 : 0.9;
-      if (Math.abs(wx) > minDoorClearance) {
+      if (Math.abs(wx) > minDoorClearance && !(b.category === 'shop' && faceWidth < 5.2)) {
         addSashWindow(wx, 1.5, Math.min(1.22, faceWidth * 0.24), 1.3, false);
       }
       if (b.h > 4.6 && !(b.id === 'kettleby_station' && Math.abs(wx) < 2.6)) {
@@ -4355,7 +4441,9 @@ export class KettleTownEngine {
     });
 
     const waterMat = new THREE.MeshPhysicalMaterial({
-      color: '#1e7fb0',
+      color: '#22596a',
+      normalMap: this.waterNormals,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.14,
       metalness: 0.16,
       clearcoat: 0.95,
@@ -4365,6 +4453,7 @@ export class KettleTownEngine {
     });
     this.riverWaterMesh = new THREE.Mesh(new THREE.BoxGeometry(320, 0.12, 6.85), waterMat);
     this.riverWaterMesh.position.set(0, 0.06, 64.0);
+    this.riverWaterMesh.receiveShadow = true;
     this.outdoorsGroup.add(this.riverWaterMesh);
 
     // 2. Precision-Aligned Stone Canal Bridges at x = -28, x = 0 & x = 28 (Flush with roads, zero overlap or z-fighting!)
@@ -4647,7 +4736,10 @@ export class KettleTownEngine {
 
   private buildVictoriaPark() {
     // === GRAND TWO-BLOCK VICTORIA PARK: NORTH LAWN (z=5.2..22.8) + SOUTH FESTIVAL GARDENS (z=32.0..51.2) ===
-    const parkGrassMat = new THREE.MeshStandardMaterial({ color: '#6ba049', roughness: 0.9 });
+    const lawn = (this.groundMesh.material as THREE.MeshStandardMaterial).map!.clone();
+    lawn.repeat.set(1.8, 1.8);
+    const parkGrassMat = new THREE.MeshStandardMaterial({ map: lawn, roughness: 0.93 });
+    this.parkGrass = parkGrassMat;
     const parkGrassNorth = new THREE.Mesh(new THREE.BoxGeometry(20, 0.14, 18), parkGrassMat);
     parkGrassNorth.position.set(-14, 0.07, 14);
     parkGrassNorth.receiveShadow = true;
@@ -4673,6 +4765,7 @@ export class KettleTownEngine {
       const hedge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, len), hedgeMat);
       hedge.position.set(cx, 0.34, cz);
       hedge.rotation.y = ang;
+      hedge.castShadow = hedge.receiveShadow = true;
       this.outdoorsGroup.add(railTop, hedge);
       const posts = Math.max(2, Math.floor(len / 1.4));
       for (let i = 0; i <= posts; i++) {
@@ -4756,6 +4849,7 @@ export class KettleTownEngine {
     spV.position.set(-14, 0.085, 41.6);
     const sPlaza = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.17, 28), pathMat);
     sPlaza.position.set(-14, 0.088, 41.6);
+    for (const path of [pH, pV, plaza, spH, spV, sPlaza]) path.receiveShadow = true;
     this.outdoorsGroup.add(pH, pV, plaza, spH, spV, sPlaza);
 
     // Central War Memorial / Monument ringed by vibrant low-poly flowers (North Park Center -14, 14 — zero tree overlap!)
@@ -5013,36 +5107,15 @@ export class KettleTownEngine {
       [94, -4], [94, 20], [94, 50],
       [-48, 76], [-26, 76], [28, 76], [58, 76],
     ];
-    treeSpots.forEach(([tx, tz], idx) => {
+    treeSpots.forEach(([tx, tz]) => {
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 2.0, 6), trunkMat);
       trunk.position.set(tx, 1.0, tz);
       trunk.castShadow = true;
       this.outdoorsGroup.add(trunk);
       registerCircleCollider(tx, tz, 0.55, 'Kindlewick Tree');
 
-      if (idx % 2 === 1) {
-        // Layered 3-tier faceted low-poly pine tree!
-        const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.75, 2.1, 7), pineMat);
-        c1.position.set(tx, 2.35, tz);
-        c1.castShadow = true;
-        const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.38, 1.9, 7), pineMat);
-        c2.position.set(tx, 3.45, tz);
-        c2.castShadow = true;
-        const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.5, 7), pineMat);
-        c3.position.set(tx, 4.4, tz);
-        c3.castShadow = true;
-        this.outdoorsGroup.add(c1, c2, c3);
-      } else {
-        // Sculpted faceted broadleaf oak tree
-        const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 0), leafMat);
-        c1.position.set(tx, 3.0, tz);
-        c1.castShadow = true;
-        const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), leafMat);
-        c2.position.set(tx + 0.72, 2.75, tz - 0.45);
-        c2.castShadow = true;
-        this.outdoorsGroup.add(c1, c2);
-      }
     });
+    this.outdoorsGroup.add(growCanopies(treeSpots, leafMat, pineMat));
 
     // Grand Illuminated Christmas Tree on the dedicated Victoria Park South Gardens Central Festival Plaza (-14, 41.6)!
     const treeCone1 = new THREE.Mesh(new THREE.ConeGeometry(3.0, 5.2, 10), new THREE.MeshStandardMaterial({ color: '#14532d', roughness: 0.8 }));
@@ -6381,6 +6454,8 @@ export class KettleTownEngine {
       !!activeVeh &&
       (activeVeh.hp ?? 100) < 40;
     this.damageSmokeGroup.visible = showSmoke;
+    this.playerShadow.visible = isOutdoors && !state.seatedAt && state.activeTaxi?.phase !== 'in_ride';
+    this.playerShadow.scale.set(state.vehicleMode === 'foot' ? 1.42 : 2.9, 1, state.vehicleMode === 'foot' ? 1.12 : 4.7);
 
     // Only overwrite live 60 FPS transform if the live loop isn't actively driving/walking or on scene jump/teleport
     const distFromLive = Math.hypot(state.playerPos.x - this.livePlayerX, state.playerPos.z - this.livePlayerZ);
@@ -6486,11 +6561,11 @@ export class KettleTownEngine {
           : Math.min(dpr, 2.0);
         this.renderer.setPixelRatio(targetRatio);
 
-        const wantShadows = !this.isSoftwareGl && state.settings.shadowsEnabled && shadowMode !== 'Off';
+        const wantShadows = state.settings.shadowsEnabled && shadowMode !== 'Off';
         this.renderer.shadowMap.enabled = wantShadows;
         this.sunLight.castShadow = wantShadows;
         if (wantShadows) {
-          const mapRes = shadowMode === 'High' && (state.settings.graphicsQuality === 'High' || state.settings.graphicsQuality === 'Ultra') ? 2048 : 1024;
+          const mapRes = !this.isSoftwareGl && shadowMode === 'High' && (state.settings.graphicsQuality === 'High' || state.settings.graphicsQuality === 'Ultra') ? 2048 : 1024;
           if (this.sunLight.shadow.mapSize.x !== mapRes) {
             this.sunLight.shadow.mapSize.set(mapRes, mapRes);
             if (this.sunLight.shadow.map) {
@@ -6643,7 +6718,7 @@ export class KettleTownEngine {
                 }
                 targetDist -= segLens[s];
               }
-              dot.position.set(placedX, 0.24, placedZ);
+              dot.position.set(placedX, getGroundElevation(placedX, placedZ) + 0.095, placedZ);
               dot.visible = true;
             } else {
               dot.visible = false;
@@ -6727,6 +6802,9 @@ export class KettleTownEngine {
       this.hemiLight.intensity = powerOn ? 1.1 * lightsMul : 0.2;
       this.sunLight.intensity = powerOn ? 0.85 * lightsMul : 0.12;
       this.sunLight.color.set('#fff3db');
+      this.sunlightOffset.set(28, 48, 24);
+      this.hemiLight.color.set('#fff6ec');
+      this.hemiLight.groundColor.set('#918272');
       return;
     }
 
@@ -6809,20 +6887,26 @@ export class KettleTownEngine {
         ? 1.15
         : 1.0;
 
-    // Genuinely VERY dark atmospheric night sky, dimmed IBL environmentIntensity & shadows so streetlights & headlights glow dramatically!
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.018, 0.82 * (0.72 + 0.28 * weatherSunMul), daylight);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.74, 1.08, daylight);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.022, 1.0 * (0.65 + 0.35 * weatherSunMul), daylight);
-    this.hemiLight.color.set(isNight ? '#0a1326' : state.weather === 'Cloudy' ? '#cfd8e3' : '#e6f2ff');
-    this.hemiLight.groundColor.set(isNight ? '#020307' : '#5d6b4c');
-
-    this.sunLight.intensity = THREE.MathUtils.lerp(0.028, 1.68 * weatherSunMul, daylight);
-    const sunCol = new THREE.Color('#fff6e2');
-    if (isNight) sunCol.set('#28406e');
-    else if (duskFactor > 0.15) sunCol.lerp(new THREE.Color('#ff9d52'), duskFactor * 0.85);
-    else if (state.weather === 'Stormy' || state.weather === 'Rainy') sunCol.set('#9fb0c4');
-    this.sunLight.color.copy(sunCol);
-
+    // Oblique morning light crosses the street, rises, then falls to the west.
+    const arc = THREE.MathUtils.clamp((h - 5.5) / 15, 0, 1) * Math.PI;
+    this.sunlightOffset.set(55*Math.cos(arc), 16 + Math.sin(arc)*34, 30);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.12, 0.27, daylight);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.88, 1.0, daylight);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.38, 1.13, daylight);
+    this.hemiLight.color.set('#86abeb').lerp(new THREE.Color('#d2e6ff'), daylight);
+    this.hemiLight.groundColor.set('#504962').lerp(new THREE.Color('#a68e77'), daylight);
+    this.baseSunIntensity = THREE.MathUtils.lerp(0.29, 2.35 * weatherSunMul, daylight);
+    this.sunLight.intensity = this.baseSunIntensity;
+    this.sunLight.color.set('#86acff').lerp(new THREE.Color('#fff3dc'), Math.min(1, daylight*3));
+    this.sunLight.color.lerp(new THREE.Color('#ff9948'), duskFactor * 0.8);
+    const wet = state.weather === 'Rainy' || state.weather === 'Stormy';
+    if (wet) this.sunLight.color.lerp(new THREE.Color('#b5cfef'), daylight*0.72);
+    this.roadMat.color.set(wet ? '#a0b1c0' : '#ffffff');
+    this.roadMat.roughness = wet ? 0.25 : 0.86;
+    this.roadMat.metalness = wet ? 0.21 : 0.015;
+    this.pavement.color.set(wet ? '#9eacb6' : '#f0ece7');
+    this.pavement.roughness = wet ? 0.42 : 0.88;
+    this.waterNormals.repeat.y = wet ? 1.8 : 1;
     const lampStrength = isNight
       ? 1.0
       : state.weather === 'Stormy'
@@ -6833,7 +6917,7 @@ export class KettleTownEngine {
       ? 0.32
       : 0;
     this.lampPools.forEach((p) => {
-      (p.material as THREE.MeshBasicMaterial).opacity = lampStrength;
+      (p.material as THREE.MeshBasicMaterial).opacity = 0.72 * lampStrength;
     });
     const bulbGlow = lampStrength > 0 ? 1.85 + lampStrength * 2.2 : 0.15;
     this.lampBulbMats.forEach((m) => {
@@ -6866,8 +6950,8 @@ export class KettleTownEngine {
     }
 
     const winEmissive = isNight ? 1.82 : isDusk ? 0.88 : state.weather === 'Stormy' || state.weather === 'Rainy' ? 0.48 : 0.06;
-    this.windowMats.forEach((m) => {
-      m.emissiveIntensity = winEmissive;
+    this.windowMats.forEach((m, i) => {
+      m.emissiveIntensity = winEmissive * (i % 5 === 2 ? 0.24 : 2.2);
     });
 
     this.lastDaylight = daylight;
@@ -6877,8 +6961,7 @@ export class KettleTownEngine {
       daylight < 0.54 ||
       state.weather === 'Rainy' ||
       state.weather === 'Stormy' ||
-      state.weather === 'Foggy' ||
-      state.weather === 'Snowy';
+      state.weather === 'Foggy';
     this.trafficCars.forEach((tc) => {
       this.applyVehicleLampState(tc.mesh, headlightsOn, true);
     });
@@ -6912,7 +6995,11 @@ export class KettleTownEngine {
         : state.season === 'Summer' && state.weather === 'Heatwave'
         ? '#e8de9e'
         : '#ffffff';
-    (this.groundMesh.material as THREE.MeshStandardMaterial).color.set(groundTint);
+    const turf = (this.groundMesh.material as THREE.MeshStandardMaterial);
+    turf.color.set(groundTint);
+    turf.emissive.set(state.weather === 'Snowy' ? '#7e8992' : '#000000');
+    this.parkGrass.color.copy(turf.color);
+    this.parkGrass.emissive.copy(turf.emissive);
 
     const leafColor =
       state.season === 'Autumn'
@@ -6924,7 +7011,7 @@ export class KettleTownEngine {
         : '#3c7a35';
     this.foliageMats.forEach((m) => m.color.set(leafColor));
 
-    const showSnow = state.season === 'Winter' || state.weather === 'Snowy';
+    const showSnow = state.weather === 'Snowy';
     this.snowCapMeshes.forEach((s) => (s.visible = showSnow));
 
     this.xmasGroup.visible = state.season === 'Winter' || state.festiveOverride === 'christmas';
@@ -6944,7 +7031,8 @@ export class KettleTownEngine {
         : 'none';
     if (wantMode !== this.weatherMode) {
       this.weatherMode = wantMode;
-      this.weatherParticles.visible = wantMode !== 'none';
+      this.rain.visible = wantMode === 'rain';
+      this.weatherParticles.visible = wantMode !== 'none' && !this.rain.visible;
       const pMat = this.weatherParticles.material as THREE.PointsMaterial;
       if (wantMode === 'snow') { pMat.color.set('#ffffff'); pMat.size = 0.44; pMat.opacity = 0.9; }
       else if (wantMode === 'rain') { pMat.color.set('#bfdbfe'); pMat.size = 0.34; pMat.opacity = 0.88; }
@@ -6970,8 +7058,12 @@ export class KettleTownEngine {
       const dt = Math.min(0.08, (now - this.lastTime) / 1000);
       this.lastTime = now;
 
+      if (this.isPaused || document.hidden) {
+        this.rafId = requestAnimationFrame(tick);
+        return;
+      }
       this.updateAnimations(dt);
-      this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.activeCamera);
 
       if (this.isSoftwareGl) {
         const gl = this.renderer.getContext() as WebGL2RenderingContext;
@@ -7172,21 +7264,45 @@ export class KettleTownEngine {
       this.camera.updateProjectionMatrix();
     }
 
+    if (state.phase === 'playing' && this.lastPhase !== 'playing' && state.scene === 'outdoors') {
+      this.camTarget.set(this.livePlayerX, 0.85, this.livePlayerZ);
+    }
+    this.lastPhase = state.phase;
+
+    // Keep the orthographic camera for interiors, trains and the classic view.
+    const usePerspective = state.settings.perspective !== false &&
+      (state.scene === 'outdoors' || state.scene === 'saundersby');
+    this.activeCamera = this.camera;
+    if (usePerspective) {
+      const driving = this.driveCamBlend;
+      const title = state.phase === 'title' || state.phase === 'loading';
+      const zoom = this.currentZoom * THREE.MathUtils.clamp(Math.sqrt(this.perspective.aspect), 0.78, 1.16);
+      const range = (title ? 29 : 21 + driving*5) / zoom;
+      const rise = title ? 19 : (14.6 - driving*4.35) / zoom;
+      this.perspective.position.set(
+        this.camTarget.x + Math.sin(effectiveYaw)*range,
+        this.camTarget.y + rise,
+        this.camTarget.z + Math.cos(effectiveYaw)*range
+      );
+      this.perspective.lookAt(this.camTarget);
+      this.activeCamera = this.perspective;
+    }
+
     // 3. Dynamic Circular Occlusion Cutaway Peephole (detect if any building/overbridge blocks camera->player ray)
     if (state.scene === 'outdoors') {
       const px = state.activeTaxi?.phase === 'in_ride' ? this.taxiVisualX : this.livePlayerX;
       const pz = state.activeTaxi?.phase === 'in_ride' ? this.taxiVisualZ : this.livePlayerZ;
       this.cutawayUniforms.uCutPlayer.value.set(px, 1.25, pz);
-      this.cutawayUniforms.uCutCam.value.copy(this.camera.position);
+      this.cutawayUniforms.uCutCam.value.copy(this.activeCamera.position);
 
-      _v2.set(px - this.camera.position.x, 1.25 - this.camera.position.y, pz - this.camera.position.z);
+      _v2.set(px - this.activeCamera.position.x, 1.25 - this.activeCamera.position.y, pz - this.activeCamera.position.z);
       let occluded = false;
       // Sample 10 points along camera-to-player segment against buildings & station overbridge
       for (let s = 1; s <= 9 && !occluded; s++) {
         const frac = s * 0.095;
-        const sx = this.camera.position.x + _v2.x * frac;
-        const sy = this.camera.position.y + _v2.y * frac;
-        const sz = this.camera.position.z + _v2.z * frac;
+        const sx = this.activeCamera.position.x + _v2.x * frac;
+        const sy = this.activeCamera.position.y + _v2.y * frac;
+        const sz = this.activeCamera.position.z + _v2.z * frac;
         if (sy > 11.5) continue;
         // Station overbridge check
         if (sx >= 47.0 && sx <= 51.0 && sz >= -65.5 && sz <= -45.0 && sy >= 4.2 && sy <= 7.2) {
@@ -7278,7 +7394,7 @@ export class KettleTownEngine {
       }
     }
 
-    this.sunLight.position.set(this.camTarget.x + 28, 48, this.camTarget.z + 24);
+    this.sunLight.position.copy(this.camTarget).add(this.sunlightOffset);
     this.sunLight.target.position.copy(this.camTarget);
     _v3.set(0, 0, 0);
 
@@ -7288,6 +7404,13 @@ export class KettleTownEngine {
       const rl = this.playerCharMesh.getObjectByName('rightLeg');
       const la = this.playerCharMesh.getObjectByName('leftArm');
       const ra = this.playerCharMesh.getObjectByName('rightArm');
+      if (!state.seatedAt && state.vehicleMode === 'foot') {
+        const walking = this.isMovingFlag;
+        this.playerCharMesh.position.y = walking ? 0.036 * (1 - Math.cos(2*this.walkAnimTime)) : 0;
+        this.playerCharMesh.rotation.z = walking ? Math.sin(this.walkAnimTime) * 0.029 : 0;
+      } else {
+        this.playerCharMesh.rotation.z = 0;
+      }
       if (state.seatedAt) {
         if (ll) ll.rotation.x = -1.45;
         if (rl) rl.rotation.x = -1.45;
@@ -7436,6 +7559,8 @@ export class KettleTownEngine {
 
       // Gentle river & Victoria Park pond shimmer (water cleanly elevated at y=0.25 above basin — zero z-fighting!)
       if (this.riverWaterMesh) {
+        this.waterNormals.offset.y = nowSec * 0.041;
+        this.waterNormals.offset.x = nowSec * 0.017;
         this.riverWaterMesh.position.y = 0.04 + Math.sin(nowSec * 1.8) * 0.025;
       }
       if (this.parkPondMesh) {
@@ -7491,11 +7616,11 @@ export class KettleTownEngine {
       if (state.weather === 'Stormy') {
         this.lightningCooldown -= dt;
         if (this.lightningCooldown <= 0) {
-          this.sunLight.intensity = 3.1;
+          this.flash = 2.5;
           this.lightningCooldown = 5 + Math.random() * 8;
-        } else {
-          this.sunLight.intensity = THREE.MathUtils.damp(this.sunLight.intensity, 0.62, 7, dt);
         }
+        this.sunLight.intensity = this.baseSunIntensity + this.flash;
+        this.flash *= Math.exp(-dt*10);
       }
 
       // Smart Multi-Lane NPC Traffic AI: obeys Red/Amber Signals + full 2D cross-intersection car-to-car avoidance + Night Police Patrols!
@@ -7724,21 +7849,33 @@ export class KettleTownEngine {
       }
     }
 
-    if (this.weatherParticles.visible && state.scene === 'outdoors') {
-      const attr = this.weatherParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const arr = attr.array as Float32Array;
-      const speedY = this.weatherMode === 'rain' ? 22 : this.weatherMode === 'snow' ? 3.2 : 2.2;
-      const driftX = this.weatherMode === 'rain' ? 2.5 : 1.4;
-      for (let i = 0; i < arr.length; i += 3) {
-        arr[i] += driftX * dt;
-        arr[i + 1] -= speedY * dt;
-        if (arr[i + 1] < 0) {
-          arr[i] = this.camTarget.x + (Math.random() - 0.5) * 75;
-          arr[i + 1] = 22 + Math.random() * 6;
-          arr[i + 2] = this.camTarget.z + (Math.random() - 0.5) * 75;
+    if ((this.weatherParticles.visible || this.rain.visible) && state.scene === 'outdoors') {
+      const drops = this.weatherParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const streaks = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const a = drops.array;
+      const storm = state.weather === 'Stormy';
+      const speed = this.rain.visible ? (storm ? 30 : 22) : this.weatherMode === 'snow' ? 3.2 : 2.2;
+      const wind = storm ? 8 : this.rain.visible ? 3.1 : 1.3;
+      // Wrap around the player even after instant travel or a camera change.
+      for (let j = 0; j < drops.count; j++) {
+        const i = 3*j;
+        a[i] += (wind + Math.sin(nowSec + j)*0.65)*dt;
+        a[i+1] -= speed*dt;
+        if (a[i+1] < 0 || Math.abs(a[i]-this.camTarget.x)>26 || Math.abs(a[i+2]-this.camTarget.z)>26) {
+          a[i] = this.camTarget.x + (Math.random()-0.5)*48;
+          a[i+1] = a[i+1]<0 ? 15 : Math.random()*15;
+          a[i+2] = this.camTarget.z + (Math.random()-0.5)*48;
+        }
+        if (this.rain.visible) {
+          streaks.setXYZ(2*j, a[i], a[i+1], a[i+2]);
+          streaks.setXYZ(2*j+1, a[i]-wind*0.025, a[i+1]+speed*0.025, a[i+2]);
         }
       }
-      attr.needsUpdate = true;
+      if (this.rain.visible) streaks.needsUpdate = true;
+      else {
+        drops.needsUpdate = true;
+        (this.weatherParticles.material as THREE.PointsMaterial).size = usePerspective ? 0.105 : 2.2;
+      }
     }
   }
 
@@ -7746,6 +7883,10 @@ export class KettleTownEngine {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
+    this.glass.dispose();
+    this.waterNormals.dispose();
+    this.rain.geometry.dispose();
+    (this.rain.material as THREE.Material).dispose();
     this.pmremGenerator.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
