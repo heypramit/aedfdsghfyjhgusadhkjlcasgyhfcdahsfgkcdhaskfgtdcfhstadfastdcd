@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --ks-cream: #f7f5ef;
+    --ks-green: #22543d;
+    --ks-green-dark: #183d2c;
+    --ks-red: #c9332b;
+    --ks-slate: #356078;
+    --ks-gold: #d99b26;
+    --ks-ink: #1e1d1b;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+}
+
+.font-display {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Authentic British red-brick wall pattern for loading screen */
+.brick-wall-bg {
+  background-color: #7c3828;
+  background-image:
+    linear-gradient(335deg, #692c1e 23px, transparent 23px),
+    linear-gradient(155deg, #8b402d 23px, transparent 23px),
+    linear-gradient(335deg, #692c1e 23px, transparent 23px),
+    linear-gradient(155deg, #8b402d 23px, transparent 23px);
+  background-size: 58px 58px;
+  background-position: 0px 2px, 4px 35px, 29px 31px, 34px 6px;
+}
+
+/* Subtle miniature tilt-shift edge framing (no backdrop-filter to keep WebGL silky) */
+.diorama-vignette {
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(22, 18, 15, 0.24) 0%, rgba(22, 18, 15, 0) 11%, rgba(22, 18, 15, 0) 88%, rgba(22, 18, 15, 0.28) 100%);
+}
+
+/* Scrollable phone inner containers */
+.phone-scroll {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+}
+
+.phone-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.phone-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.18);
+  border-radius: 999px;
+}
+
+@keyframes floatZzz {
+  0% {
+    transform: translate(0, 0) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(18px, -68px) scale(1.25);
+    opacity: 0;
+  }
+}
+
+.animate-zzz {
+  animation: floatZzz 2.4s ease-out infinite;
+}
