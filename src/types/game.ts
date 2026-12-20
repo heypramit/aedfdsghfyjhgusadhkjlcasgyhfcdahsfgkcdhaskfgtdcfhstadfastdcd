@@ -23,7 +23,26 @@ export type SceneMode =
 export type VehicleMode = 'foot' | 'bike' | 'car' | 'van' | 'bus' | 'moped' | 'motorcycle' | 'train';
 export type SteeringStyle = 'stick' | 'wheel' | 'buttons';
 
+export type Accessory = typeof import('../data/character').extras[number];
+
 export interface CharacterConfig {
+  frame?: 'Neutral' | 'Feminine' | 'Masculine';
+  faceShape?: 'Oval' | 'Round' | 'Angular' | 'Heart';
+  browStyle?: 'Soft' | 'Arched' | 'Straight' | 'Full';
+  lipColor?: string;
+  freckles?: boolean;
+  eyeliner?: boolean;
+  highlights?: number;
+  hairVolume?: number;
+  eyeSize?: number;
+  noseSize?: number;
+  bottomStyle?: typeof import('../data/character').bottoms[number];
+  shoeStyle?: typeof import('../data/character').shoes[number];
+  accentColor?: string;
+  accessoryColor?: string;
+  metalColor?: string;
+  fit?: 'Tailored' | 'Regular' | 'Relaxed';
+  accessories?: Accessory[];
   name: string;
   pronouns: 'he/him' | 'she/her' | 'they/them';
   skinColor: string;
@@ -34,10 +53,10 @@ export interface CharacterConfig {
   glasses: 'None' | 'Square' | 'Round' | 'Sunglasses';
   topStyle: string;
   topColor: string;
-  topPattern: 'Plain' | 'Stripes';
+  topPattern: typeof import('../data/character').fabrics[number];
   bottomColor: string;
   shoeColor: string;
-  hatStyle: 'None' | 'Beanie' | 'Cap' | 'Flat cap' | 'Santa hat';
+  hatStyle: typeof import('../data/character').hats[number];
   hatColor: string;
   eyeColor?: string;
   expression?: 'Friendly' | 'Cool' | 'Cheerful' | 'Focused';
@@ -45,16 +64,12 @@ export interface CharacterConfig {
   accessory?: 'None' | 'Scarf' | 'Backpack' | 'Headphones' | 'Watch';
 }
 
-export interface SavedOutfit {
-  label: string;
-  topStyle: string;
-  topColor: string;
-  topPattern: 'Plain' | 'Stripes';
-  bottomColor: string;
-  shoeColor: string;
-  hatStyle: CharacterConfig['hatStyle'];
-  hatColor: string;
-}
+export type SavedOutfit = Pick<CharacterConfig, 'topStyle' | 'topColor' | 'topPattern' |
+  'bottomColor' | 'shoeColor' | 'hatStyle' | 'hatColor' | 'shoeStyle' | 'bottomStyle' |
+  'accentColor' | 'accessoryColor' | 'metalColor' | 'fit' | 'accessories'> & {
+    label: string;
+    glasses?: CharacterConfig['glasses'];
+  };
 
 export interface BankTransaction {
   id: string;

@@ -1,3 +1,4 @@
+import { Avatar } from './character/avatar';
 import * as THREE from 'three';
 import { asphalt, contactPatch, foundationShadows, grain, growCanopies, ripples, streetSlab, windowGlass } from './townSurfaces';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -2064,7 +2065,7 @@ export class KettleTownEngine {
   private trainGroup = new THREE.Group();
 
   private playerRoot = new THREE.Group();
-  private playerCharMesh: THREE.Group | null = null;
+  private playerCharMesh: Avatar | null = null;
   private playerVehicleMesh: THREE.Group | null = null;
   private damageSmokeGroup = new THREE.Group();
   private lastCharSignature = '';
@@ -2127,7 +2128,7 @@ export class KettleTownEngine {
   private currentZoom = 1.0;
   private camTarget = new THREE.Vector3(-30, 0, 14);
   private lastTime = performance.now();
-  private walkAnimTime = 0;
+  private running = false;
   private isMovingFlag = false;
   private decoratingMode = false;
   private selectedFurnitureUid: string | null = null;
@@ -2426,7 +2427,8 @@ export class KettleTownEngine {
   /**
    * 60 FPS zero-re-render player transform hook called directly from App's movement loop.
    */
-  public setLivePlayerTransform(x: number, z: number, heading: number, speedMph: number, isMoving: boolean) {
+  public setLivePlayerTransform(x: number, z: number, heading: number, speedMph: number, isMoving: boolean, running = false) {
+    this.running = running;
     this.livePlayerX = x;
     this.livePlayerZ = z;
     this.livePlayerHeading = heading;
@@ -6403,8 +6405,11 @@ export class KettleTownEngine {
     const charSig = JSON.stringify(state.character);
     if (charSig !== this.lastCharSignature) {
       this.lastCharSignature = charSig;
-      if (this.playerCharMesh) this.playerRoot.remove(this.playerCharMesh);
-      this.playerCharMesh = buildCharacterMesh(state.character);
+      if (this.playerCharMesh) {
+        this.playerRoot.remove(this.playerCharMesh);
+        this.playerCharMesh.dispose();
+      }
+      this.playerCharMesh = new Avatar(state.character, true);
       this.playerRoot.add(this.playerCharMesh);
     }
 
@@ -7398,36 +7403,10 @@ export class KettleTownEngine {
     this.sunLight.target.position.copy(this.camTarget);
     _v3.set(0, 0, 0);
 
-    // Limb swing OR seated bench/sofa pose!
-    if (this.playerCharMesh) {
-      const ll = this.playerCharMesh.getObjectByName('leftLeg');
-      const rl = this.playerCharMesh.getObjectByName('rightLeg');
-      const la = this.playerCharMesh.getObjectByName('leftArm');
-      const ra = this.playerCharMesh.getObjectByName('rightArm');
-      if (!state.seatedAt && state.vehicleMode === 'foot') {
-        const walking = this.isMovingFlag;
-        this.playerCharMesh.position.y = walking ? 0.036 * (1 - Math.cos(2*this.walkAnimTime)) : 0;
-        this.playerCharMesh.rotation.z = walking ? Math.sin(this.walkAnimTime) * 0.029 : 0;
-      } else {
-        this.playerCharMesh.rotation.z = 0;
-      }
-      if (state.seatedAt) {
-        if (ll) ll.rotation.x = -1.45;
-        if (rl) rl.rotation.x = -1.45;
-        if (la) la.rotation.x = -0.35;
-        if (ra) ra.rotation.x = -0.35;
-      } else {
-        if (this.isMovingFlag && state.vehicleMode === 'foot') {
-          this.walkAnimTime += dt * 11;
-        } else {
-          this.walkAnimTime = THREE.MathUtils.damp(this.walkAnimTime, 0, 10, dt);
-        }
-        const swing = this.isMovingFlag && state.vehicleMode === 'foot' ? Math.sin(this.walkAnimTime) * 0.65 : 0;
-        if (ll) ll.rotation.x = swing;
-        if (rl) rl.rotation.x = -swing;
-        if (la) la.rotation.x = -swing * 0.7;
-        if (ra) ra.rotation.x = swing * 0.7;
-      }
+    if (this.playerCharMesh?.visible) {
+      const mode = state.seatedAt ? 'sit' : state.vehicleMode !== 'foot' ? 'ride'
+        : this.isMovingFlag ? (this.running ? 'run' : 'walk') : 'idle';
+      this.playerCharMesh.animate(dt, mode, this.livePlayerHeading);
     }
 
     // 6. Animate Functional Home Fireplace Flames, Sparks & Warm Glow + Live Shower Spray!
@@ -7881,6 +7860,7 @@ export class KettleTownEngine {
 
   public dispose() {
     this.disposed = true;
+    this.playerCharMesh?.dispose();
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.glass.dispose();
@@ -7893,97 +7873,5 @@ export class KettleTownEngine {
       this.container.removeChild(this.renderer.domElement);
     }
     _v2.set(0, 0, 0);
-  }
-}
-
-export class CharacterPreviewRenderer {
-  private container: HTMLElement;
-  private renderer: THREE.WebGLRenderer;
-  private scene: THREE.Scene;
-  private camera: THREE.PerspectiveCamera;
-  private pmrem: THREE.PMREMGenerator;
-  private charGroup: THREE.Group | null = null;
-  private yaw = 0.3;
-  private targetYaw = 0.3;
-  private disposed = false;
-  private rafId = 0;
-  private isSoftwareGl: boolean;
-
-  constructor(container: HTMLElement, cfg: CharacterConfig) {
-    this.container = container;
-    const testCanvas = document.createElement('canvas');
-    const glCtx = testCanvas.getContext('webgl2') || testCanvas.getContext('webgl');
-    this.isSoftwareGl = glCtx ? detectSoftwareGL(glCtx) : false;
-
-    this.renderer = new THREE.WebGLRenderer({ antialias: !this.isSoftwareGl, alpha: true });
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(container.clientWidth || 300, container.clientHeight || 360);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    container.appendChild(this.renderer.domElement);
-
-    this.scene = new THREE.Scene();
-    this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-
-    const w = container.clientWidth || 300;
-    const h = Math.max(1, container.clientHeight || 360);
-    this.camera = new THREE.PerspectiveCamera(34, w / h, 0.1, 40);
-    this.camera.position.set(0, 1.45, 4.1);
-    this.camera.lookAt(0, 1.0, 0);
-
-    const hemi = new THREE.HemisphereLight('#ffffff', '#8c7a6b', 1.1);
-    const dir = new THREE.DirectionalLight('#fff8eb', 1.2);
-    dir.position.set(3, 6, 4);
-    this.scene.add(hemi, dir);
-
-    const ped = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 1.05, 0.14, 24),
-      new THREE.MeshStandardMaterial({ color: '#d8d0c0', roughness: 0.8 })
-    );
-    ped.position.y = -0.07;
-    this.scene.add(ped);
-
-    this.updateCharacter(cfg);
-    this.startLoop();
-  }
-
-  public updateCharacter(cfg: CharacterConfig) {
-    if (this.charGroup) this.scene.remove(this.charGroup);
-    this.charGroup = buildCharacterMesh(cfg);
-    this.charGroup.rotation.y = this.yaw;
-    this.scene.add(this.charGroup);
-  }
-
-  public spinBy(deltaRad: number) {
-    this.targetYaw += deltaRad;
-  }
-
-  private startLoop() {
-    const tick = () => {
-      if (this.disposed) return;
-      this.yaw += (this.targetYaw - this.yaw) * 0.14;
-      if (this.charGroup) {
-        this.charGroup.rotation.y = this.yaw;
-      }
-      this.renderer.render(this.scene, this.camera);
-      if (this.isSoftwareGl) {
-        window.setTimeout(() => {
-          this.rafId = requestAnimationFrame(tick);
-        }, 80);
-      } else {
-        this.rafId = requestAnimationFrame(tick);
-      }
-    };
-    this.rafId = requestAnimationFrame(tick);
-  }
-
-  public dispose() {
-    this.disposed = true;
-    cancelAnimationFrame(this.rafId);
-    this.pmrem.dispose();
-    this.renderer.dispose();
-    if (this.renderer.domElement.parentNode === this.container) {
-      this.container.removeChild(this.renderer.domElement);
-    }
   }
 }

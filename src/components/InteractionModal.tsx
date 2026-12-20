@@ -1,3 +1,4 @@
+import { saveOutfit, shopLook, wearOutfit } from '../data/character';
 import React, { useState } from 'react';
 import {
   X,
@@ -662,16 +663,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                             onClick={() => {
                               updateState((prev) => ({
                                 ...prev,
-                                character: {
-                                  ...prev.character,
-                                  topStyle: saved.topStyle,
-                                  topColor: saved.topColor,
-                                  topPattern: saved.topPattern,
-                                  bottomColor: saved.bottomColor,
-                                  shoeColor: saved.shoeColor,
-                                  hatStyle: saved.hatStyle,
-                                  hatColor: saved.hatColor,
-                                },
+                                character: wearOutfit(prev.character, saved),
                               }));
                               pushToast(`Put on Outfit ${slot + 1}!`, 'green', '👕');
                             }}
@@ -685,16 +677,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                             const c = state.character;
                             updateState((prev) => {
                               const next = [...prev.savedOutfits];
-                              next[slot] = {
-                                label: `Outfit ${slot + 1}`,
-                                topStyle: c.topStyle,
-                                topColor: c.topColor,
-                                topPattern: c.topPattern,
-                                bottomColor: c.bottomColor,
-                                shoeColor: c.shoeColor,
-                                hatStyle: c.hatStyle,
-                                hatColor: c.hatColor,
-                              };
+                              next[slot] = saveOutfit(c, `Outfit ${slot + 1}`);
                               return { ...prev, savedOutfits: next };
                             });
                             pushToast(`Saved current clothes to Outfit ${slot + 1}.`, 'green', '🧥');
@@ -3018,17 +3001,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
               ...prev,
               ownedOutfits: Array.from(new Set([...(prev.ownedOutfits || []), outfit.id])),
               happiness: Math.min(100, prev.happiness + (owned ? 2 : outfit.happinessBoost)),
-              character: {
-                ...prev.character,
-                topStyle: outfit.topStyle,
-                topColor: outfit.topColor,
-                topPattern: outfit.topPattern,
-                bottomColor: outfit.bottomColor,
-                shoeColor: outfit.shoeColor,
-                hatStyle: outfit.hatStyle,
-                hatColor: outfit.hatColor,
-                accessory: outfit.accessory,
-              },
+              character: shopLook(prev.character, outfit),
             }));
             pushToast(
               owned ? `Wearing ${outfit.name}!` : `Bought & equipped ${outfit.name}! (+${outfit.happinessBoost} Happiness)`,
@@ -3280,17 +3253,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                               ...prev,
                               ownedOutfits: Array.from(new Set([...(prev.ownedOutfits || []), outfit.id])),
                               happiness: Math.min(100, prev.happiness + (owned ? 2 : outfit.happinessBoost)),
-                              character: {
-                                ...prev.character,
-                                topStyle: outfit.topStyle,
-                                topColor: outfit.topColor,
-                                topPattern: outfit.topPattern,
-                                bottomColor: outfit.bottomColor,
-                                shoeColor: outfit.shoeColor,
-                                hatStyle: outfit.hatStyle,
-                                hatColor: outfit.hatColor,
-                                accessory: outfit.accessory,
-                              },
+                              character: shopLook(prev.character, outfit),
                             }));
                             pushToast(
                               owned ? `Changed into ${outfit.name}!` : `Purchased & wearing ${outfit.name}!`,
