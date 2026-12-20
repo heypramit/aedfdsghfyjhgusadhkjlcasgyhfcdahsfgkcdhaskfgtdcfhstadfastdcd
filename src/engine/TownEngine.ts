@@ -1,4 +1,5 @@
 import { Avatar } from './character/avatar';
+import { residentLook, residentSeed, streetLook } from '../data/residents';
 import * as THREE from 'three';
 import { asphalt, contactPatch, foundationShadows, grain, growCanopies, ripples, streetSlab, windowGlass } from './townSurfaces';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -1097,255 +1098,13 @@ export function resolveInteriorCollision(
   return { x, z, hit };
 }
 
-const wardrobeShapes = new Map<string, THREE.BufferGeometry>();
-function tailored(w: number, h: number, d: number, bevel = Math.min(w,h,d) * 0.41) {
-  const key = [w,h,d,bevel].join('/');
-  if (!wardrobeShapes.has(key)) wardrobeShapes.set(key, new RoundedBoxGeometry(w, h, d, 1, bevel));
-  return wardrobeShapes.get(key)!;
-}
-
-export function buildCharacterMesh(cfg: CharacterConfig): THREE.Group {
-  const root = new THREE.Group();
-  const hScale = cfg.height === 'Shorter' ? 0.91 : cfg.height === 'Taller' ? 1.09 : 1.0;
-  const wScale = cfg.bodyBuild === 'Slim' ? 0.88 : cfg.bodyBuild === 'Athletic' ? 1.12 : 1.0;
-
-  const skinMat = new THREE.MeshStandardMaterial({ color: cfg.skinColor, roughness: 0.65 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: cfg.hairColor, roughness: 0.72 });
-  const topMat = new THREE.MeshStandardMaterial({ color: cfg.topColor, roughness: 0.75 });
-  const bottomMat = new THREE.MeshStandardMaterial({ color: cfg.bottomColor, roughness: 0.8 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: cfg.shoeColor, roughness: 0.6 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.5 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: cfg.eyeColor || '#1b1d20', roughness: 0.3 });
-
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.107 * wScale, 0.76, 0);
-  const lLegMesh = new THREE.Mesh(tailored(0.18 * wScale, 0.69, 0.205), bottomMat);
-  lLegMesh.position.y = -0.33;
-  lLegMesh.castShadow = true;
-  leftLeg.add(lLegMesh);
-  const lShoe = new THREE.Mesh(tailored(0.2 * wScale, 0.12, 0.28), shoeMat);
-  lShoe.position.set(0, -0.70, 0.047);
-  leftLeg.add(lShoe);
-  leftLeg.name = 'leftLeg';
-  root.add(leftLeg);
-
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.107 * wScale, 0.76, 0);
-  const rLegMesh = new THREE.Mesh(tailored(0.18 * wScale, 0.69, 0.205), bottomMat);
-  rLegMesh.position.y = -0.33;
-  rLegMesh.castShadow = true;
-  rightLeg.add(rLegMesh);
-  const rShoe = new THREE.Mesh(tailored(0.2 * wScale, 0.12, 0.28), shoeMat);
-  rShoe.position.set(0, -0.70, 0.047);
-  rightLeg.add(rShoe);
-  rightLeg.name = 'rightLeg';
-  root.add(rightLeg);
-
-  const torso = new THREE.Mesh(tailored(0.486 * wScale, 0.65, 0.31), topMat);
-  torso.position.y = 1.03;
-  torso.castShadow = true;
-  root.add(torso);
-
-  if (cfg.topPattern === 'Stripes') {
-    const stripeMat = new THREE.MeshStandardMaterial({ color: '#f6f3eb', roughness: 0.7 });
-    for (let i = 0; i < 3; i++) {
-      const s = new THREE.Mesh(tailored(0.49 * wScale, 0.052, 0.319), stripeMat);
-      s.position.y = 0.85 + i * 0.16;
-      root.add(s);
-    }
-  }
-  if (cfg.topStyle === 'Coat' || cfg.topStyle === 'Jacket') {
-    const lapel = new THREE.Mesh(tailored(0.12, 0.56, 0.3), darkMat);
-    lapel.position.y = 1.01;
-    root.add(lapel);
-  } else if (cfg.topStyle === 'Suit') {
-    const shirtV = new THREE.Mesh(tailored(0.16, 0.38, 0.295), new THREE.MeshStandardMaterial({ color: '#f8fafc' }));
-    shirtV.position.set(0, 1.12, 0.01);
-    const tie = new THREE.Mesh(tailored(0.05, 0.34, 0.31), new THREE.MeshStandardMaterial({ color: '#b91c1c' }));
-    tie.position.set(0, 1.06, 0.015);
-    root.add(shirtV, tie);
-  } else if (cfg.topStyle === 'Hoodie') {
-    const hood = new THREE.Mesh(tailored(0.42 * wScale, 0.18, 0.22), topMat);
-    hood.position.set(0, 1.32, -0.14);
-    const pocket = new THREE.Mesh(tailored(0.32 * wScale, 0.18, 0.04), topMat);
-    pocket.position.set(0, 0.84, 0.15);
-    root.add(hood, pocket);
-  }
-
-  // Accessories on torso/neck/back
-  if (cfg.accessory === 'Scarf') {
-    const scarfMat = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.85 });
-    const collar = new THREE.Mesh(tailored(0.46 * wScale, 0.12, 0.36), scarfMat);
-    collar.position.set(0, 1.33, 0);
-    const tail = new THREE.Mesh(tailored(0.13, 0.34, 0.06), scarfMat);
-    tail.position.set(0.12, 1.14, 0.16);
-    root.add(collar, tail);
-  } else if (cfg.accessory === 'Backpack') {
-    const packMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.75 });
-    const pack = new THREE.Mesh(tailored(0.4, 0.48, 0.22), packMat);
-    pack.position.set(0, 1.04, -0.22);
-    pack.castShadow = true;
-    root.add(pack);
-  }
-
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.291 * wScale, 1.255, 0);
-  const lArmMesh = new THREE.Mesh(tailored(0.15 * wScale, 0.52, 0.16), topMat);
-  lArmMesh.position.y = -0.24;
-  lArmMesh.castShadow = true;
-  leftArm.add(lArmMesh);
-  const lHand = new THREE.Mesh(tailored(0.12, 0.12, 0.12), skinMat);
-  lHand.position.y = -0.52;
-  leftArm.add(lHand);
-  if (cfg.accessory === 'Watch') {
-    const watch = new THREE.Mesh(tailored(0.17, 0.06, 0.18), new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.7, roughness: 0.3 }));
-    watch.position.y = -0.44;
-    leftArm.add(watch);
-  }
-  leftArm.name = 'leftArm';
-  root.add(leftArm);
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.291 * wScale, 1.255, 0);
-  const rArmMesh = new THREE.Mesh(tailored(0.15 * wScale, 0.52, 0.16), topMat);
-  rArmMesh.position.y = -0.24;
-  rArmMesh.castShadow = true;
-  rightArm.add(rArmMesh);
-  const rHand = new THREE.Mesh(tailored(0.12, 0.12, 0.12), skinMat);
-  rHand.position.y = -0.52;
-  rightArm.add(rHand);
-  rightArm.name = 'rightArm';
-  root.add(rightArm);
-
-  const head = new THREE.Group();
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.102,0.115,0.16,10), skinMat);
-  neck.position.y = 1.36;
-  root.add(neck);
-  head.position.y = 1.56;
-  head.scale.set(0.84, 0.88, 0.86);
-  for (const sign of [-1, 1]) {
-    const ear = new THREE.Mesh(tailored(0.063,0.107,0.062),skinMat);
-    ear.position.set(sign*0.193, -0.003, -0.003);
-    head.add(ear);
-  }
-  const nose = new THREE.Mesh(tailored(0.052, 0.063, 0.058), skinMat);
-  nose.position.set(0, -0.021, 0.203);
-  head.add(nose);
-  const headMesh = new THREE.Mesh(tailored(0.4, 0.42, 0.4), skinMat);
-  headMesh.castShadow = true;
-  head.add(headMesh);
-
-  const lEye = new THREE.Mesh(tailored(0.042, 0.052, 0.039), eyeMat);
-  lEye.position.set(-0.09, 0.03, 0.2);
-  head.add(lEye);
-  const rEye = new THREE.Mesh(tailored(0.042, 0.052, 0.039), eyeMat);
-  rEye.position.set(0.09, 0.03, 0.2);
-  head.add(rEye);
-
-  // Subtle expression mouth/brows
-  if (cfg.expression === 'Cheerful' || cfg.expression === 'Friendly') {
-    const smile = new THREE.Mesh(tailored(0.12, 0.025, 0.03), new THREE.MeshStandardMaterial({ color: '#7c2d12' }));
-    smile.position.set(0, -0.09, 0.2);
-    head.add(smile);
-  } else if (cfg.expression === 'Focused' || cfg.expression === 'Cool') {
-    const browL = new THREE.Mesh(tailored(0.08, 0.02, 0.03), hairMat);
-    browL.position.set(-0.09, 0.09, 0.205);
-    const browR = browL.clone();
-    browR.position.x = 0.09;
-    head.add(browL, browR);
-  }
-
-  if (cfg.accessory === 'Headphones') {
-    const hpMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.4, roughness: 0.35 });
-    const band = new THREE.Mesh(tailored(0.46, 0.06, 0.08), hpMat);
-    band.position.set(0, 0.24, 0);
-    const earL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 10), hpMat);
-    earL.rotation.z = Math.PI / 2;
-    earL.position.set(-0.23, 0.02, 0);
-    const earR = earL.clone();
-    earR.position.x = 0.23;
-    head.add(band, earL, earR);
-  }
-
-  if (cfg.glasses !== 'None') {
-    const gMat = new THREE.MeshStandardMaterial({
-      color: cfg.glasses === 'Sunglasses' ? '#111827' : '#334155',
-      metalness: 0.4,
-      roughness: 0.25,
-    });
-    const lLens = new THREE.Mesh(tailored(0.13, 0.09, 0.04), gMat);
-    lLens.position.set(-0.095, 0.03, 0.215);
-    const rLens = new THREE.Mesh(tailored(0.13, 0.09, 0.04), gMat);
-    rLens.position.set(0.095, 0.03, 0.215);
-    const bridge = new THREE.Mesh(tailored(0.08, 0.025, 0.04), gMat);
-    bridge.position.set(0, 0.04, 0.215);
-    head.add(lLens, rLens, bridge);
-  }
-
-  if (cfg.facialHair !== 'None') {
-    const beardH = cfg.facialHair === 'Full beard' ? 0.16 : cfg.facialHair === 'Stubble' ? 0.1 : 0.05;
-    const beard = new THREE.Mesh(tailored(0.36, beardH, 0.08), hairMat);
-    beard.position.set(0, cfg.facialHair === 'Moustache' ? -0.05 : -0.13, 0.19);
-    head.add(beard);
-  }
-
-  if (cfg.hairStyle !== 'Bald') {
-    const topCap = new THREE.Mesh(tailored(0.432, 0.196, 0.438), hairMat);
-    topCap.position.y = 0.177;
-    if (cfg.hairStyle === 'Side parting') topCap.rotation.z = -0.115;
-    head.add(topCap);
-    const backHair = new THREE.Mesh(
-      tailored(0.44, cfg.hairStyle === 'Long' || cfg.hairStyle === 'Bob' ? 0.46 : 0.26, 0.12),
-      hairMat
-    );
-    backHair.position.set(0, cfg.hairStyle === 'Long' ? -0.04 : 0.04, -0.19);
-    head.add(backHair);
-
-    if (cfg.hairStyle === 'Curly' || cfg.hairStyle === 'Afro') {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), hairMat);
-      puff.position.set(0, 0.18, -0.02);
-      head.add(puff);
-    } else if (cfg.hairStyle === 'Bun') {
-      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), hairMat);
-      bun.position.set(0, 0.26, -0.22);
-      head.add(bun);
-    } else if (cfg.hairStyle === 'Pompadour') {
-      const pomp = new THREE.Mesh(tailored(0.34, 0.16, 0.36), hairMat);
-      pomp.position.set(0, 0.27, 0.07);
-      head.add(pomp);
-    } else if (cfg.hairStyle === 'Ponytail') {
-      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.36, 8), hairMat);
-      tail.position.set(0, 0.04, -0.26);
-      head.add(tail);
-    }
-  }
-
-  if (cfg.hatStyle !== 'None') {
-    const hatMat = new THREE.MeshStandardMaterial({ color: cfg.hatColor, roughness: 0.8 });
-    if (cfg.hatStyle === 'Beanie') {
-      const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.22, 10), hatMat);
-      dome.position.y = 0.28;
-      head.add(dome);
-    } else if (cfg.hatStyle === 'Cap' || cfg.hatStyle === 'Flat cap') {
-      const crown = new THREE.Mesh(tailored(0.45, 0.14, 0.45), hatMat);
-      crown.position.y = 0.25;
-      const brim = new THREE.Mesh(tailored(0.42, 0.04, 0.22), hatMat);
-      brim.position.set(0, 0.19, 0.26);
-      head.add(crown, brim);
-    } else if (cfg.hatStyle === 'Santa hat') {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.4, 10), new THREE.MeshStandardMaterial({ color: '#c9332b' }));
-      cone.position.y = 0.36;
-      const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.08, 10), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
-      trim.position.y = 0.2;
-      const pom = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
-      pom.position.y = 0.56;
-      head.add(cone, trim, pom);
-    }
-  }
-
-  root.add(head);
-  root.scale.set(0.94, hScale, 1);
-  return root;
+// Residents share the player's rig and facial features at a town-scale detail level.
+export function buildCharacterMesh(cfg: CharacterConfig): Avatar {
+  const person = new Avatar(residentLook(cfg), true, true);
+  person.name = cfg.name;
+  person.startAt((residentSeed(cfg) % 4096) / 512);
+  person.animate(0, 'idle', 0);
+  return person;
 }
 
 // === HIGH-CRAFT EXPORTED VEHICLE MESH BUILDER (reused in Tully's 3D Showroom!) ===
@@ -2146,8 +1905,22 @@ export class KettleTownEngine {
     stoppedForPlayer: boolean;
     kind?: 'civilian' | 'police';
   }[] = [];
+  private residents = new Map<Avatar, 'idle' | 'sit'>();
+  private resident(cfg: CharacterConfig, pose: 'idle' | 'sit' = 'idle') {
+    const person = buildCharacterMesh(cfg);
+    this.residents.set(person, pose);
+    if (pose === 'sit') person.animate(0, pose, 0);
+    return person;
+  }
+
+  private releaseResidents(root: THREE.Group) {
+    root.traverse(person => {
+      if (person instanceof Avatar && this.residents.delete(person)) person.dispose();
+    });
+  }
+
   private walkers: {
-    mesh: THREE.Group;
+    mesh: Avatar;
     profile: StreetNpcProfile;
     axis: 'x' | 'z';
     fixed: number;
@@ -2158,7 +1931,6 @@ export class KettleTownEngine {
     z: number;
     dir: number;
     speed: number;
-    walkPhase: number;
     stuckTimer: number;
     sidestepDir: number;
     sidestepTimer: number;
@@ -2369,7 +2141,7 @@ export class KettleTownEngine {
     this.saundersbyRefs = buildSaundersbyTown(
       this.buildRealisticTrainSet('coastway_170').mesh,
       (coatColor, hairColor) =>
-        buildCharacterMesh({
+        this.resident({
           name: 'Local',
           pronouns: 'they/them',
           skinColor: '#f2c7a0',
@@ -2537,7 +2309,7 @@ export class KettleTownEngine {
     van.position.set(0, 0.14, 0);
 
     // Engineer Dev standing by the van / front door in Kettlenet purple uniform + yellow patch
-    const dev = buildCharacterMesh({
+    const dev = this.resident({
       name: 'Dev',
       pronouns: 'he/him',
       skinColor: '#8d5524',
@@ -2648,7 +2420,7 @@ export class KettleTownEngine {
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.35;
       const r = 3.25 + (i % 2) * 0.4;
-      const spec = buildCharacterMesh({
+      const spec = this.resident({
         name: `Spectator ${i}`,
         pronouns: 'they/them',
         skinColor: i % 2 === 0 ? '#f2c7a0' : '#8d5524',
@@ -3408,7 +3180,7 @@ export class KettleTownEngine {
     this.petrolRefs = buildPetrolStationForecourt(
       this.stateSnapshot.fuelPricePerLitre || 1.46,
       () =>
-        buildCharacterMesh({
+        this.resident({
           name: 'Tariq (Attendant)',
           pronouns: 'he/him',
           skinColor: '#8d5524',
@@ -4984,7 +4756,7 @@ export class KettleTownEngine {
 
     // 4 Interactive Striped Market Stalls (North Terrace) + Illuminated "Kindlewick Christmas Lights" Bandstand (South Gardens)!
     buildParkMarketStallsAndStage(this.outdoorsGroup, (coatColor, hairColor) =>
-      buildCharacterMesh({
+      this.resident({
         name: 'Vendor',
         pronouns: 'they/them',
         skinColor: '#e6b89c',
@@ -5252,23 +5024,7 @@ export class KettleTownEngine {
     ];
     STREET_NPC_ROSTER.forEach((profile, i) => {
       const rt = routes[i % routes.length];
-      const npc = buildCharacterMesh({
-        name: profile.name,
-        pronouns: 'they/them',
-        skinColor: profile.skinColor,
-        height: i % 3 === 0 ? 'Taller' : i % 3 === 1 ? 'Shorter' : 'Average',
-        hairColor: profile.hairColor,
-        hairStyle: ['Side parting', 'Short', 'Bob', 'Curly', 'Bun'][i % 5],
-        facialHair: i % 4 === 0 ? 'Stubble' : 'None',
-        glasses: i % 5 === 0 ? 'Round' : 'None',
-        topStyle: i % 2 === 0 ? 'Coat' : 'Jumper',
-        topColor: profile.coatColor,
-        topPattern: 'Plain',
-        bottomColor: profile.trouserColor,
-        shoeColor: '#27272a',
-        hatStyle: 'None',
-        hatColor: '#1f2937',
-      });
+      const npc = buildCharacterMesh(streetLook(profile));
       const initX = rt.axis === 'x' ? rt.start : rt.fixed;
       const initZ = rt.axis === 'x' ? rt.fixed : rt.start;
       const safeInit = resolveWorldCollision(initX, initZ, 0.52, [], null);
@@ -5286,7 +5042,6 @@ export class KettleTownEngine {
         z: safeInit.z,
         dir: rt.dir,
         speed: 1.6 + (i % 3) * 0.25,
-        walkPhase: i * 1.1,
         stuckTimer: 0,
         sidestepDir: 0,
         sidestepTimer: 0,
@@ -5483,6 +5238,7 @@ export class KettleTownEngine {
   }
 
   private rebuildInteriorScene(state: GameState) {
+    this.releaseResidents(this.interiorGroup);
     while (this.interiorGroup.children.length > 0) {
       this.interiorGroup.remove(this.interiorGroup.children[0]);
     }
@@ -5495,7 +5251,7 @@ export class KettleTownEngine {
     // 0. GRAND KINDLEWICK CASINO INTERIOR
     if (mode === 'casino') {
       buildCasinoInteriorScene(this.interiorGroup, (coatColor, hairColor) =>
-        buildCharacterMesh({
+        this.resident({
           name: 'Patron',
           pronouns: 'they/them',
           skinColor: '#e6b89c',
@@ -5951,7 +5707,7 @@ export class KettleTownEngine {
 
       // Estate Agent NPC when viewing a property from Hopkins Lettings!
       if (isViewing) {
-        const agent = buildCharacterMesh({
+        const agent = this.resident({
           name: 'Claire (Hopkins Lettings)',
           pronouns: 'she/her',
           skinColor: '#f2c7a0',
@@ -6157,7 +5913,7 @@ export class KettleTownEngine {
 
       // Show hired staff NPCs working inside your shop!
       (state.business?.staff || []).slice(0, 3).forEach((st, idx) => {
-        const staffNpc = buildCharacterMesh({
+        const staffNpc = this.resident({
           name: st.name,
           pronouns: 'they/them',
           skinColor: idx % 2 === 0 ? '#e6b89c' : '#8d5524',
@@ -6196,7 +5952,7 @@ export class KettleTownEngine {
       roster.position.set(1.5, 2.2, -roomD / 2 + 0.12);
       const table = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.8, 1.3), new THREE.MeshStandardMaterial({ color: '#d4a373' }));
       table.position.set(-2.2, 0.4, 0.4);
-      const sandra = buildCharacterMesh({
+      const sandra = this.resident({
         name: 'Sandra', pronouns: 'she/her', skinColor: '#6d442b', height: 'Average',
         hairColor: '#1a1a1a', hairStyle: 'Bun', facialHair: 'None', glasses: 'None',
         topStyle: 'Jacket', topColor: '#bef264', topPattern: 'Plain', bottomColor: '#1f2937',
@@ -6223,7 +5979,7 @@ export class KettleTownEngine {
       const bannerTex = createSimpleSignTexture("TULLY'S MOTORS · CARS & MOTORCYCLES", '#1e3a5f', '#fde047', 384, 64);
       const banner = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.85, 0.12), new THREE.MeshStandardMaterial({ map: bannerTex }));
       banner.position.set(0, 2.75, -roomD / 2 + 0.16);
-      const ray = buildCharacterMesh({
+      const ray = this.resident({
         name: 'Ray', pronouns: 'he/him', skinColor: '#e6b89c', height: 'Average',
         hairColor: '#9ca3af', hairStyle: 'Short', facialHair: 'Moustache', glasses: 'None',
         topStyle: 'Jacket', topColor: '#1e3a5f', topPattern: 'Plain', bottomColor: '#374151',
@@ -6276,7 +6032,7 @@ export class KettleTownEngine {
 
         // Seated eating/chatting NPC customers at left & right tables
         if (ti === 0 || ti === 2) {
-          const diner = buildCharacterMesh({
+          const diner = this.resident({
             name: ti === 0 ? 'Arthur' : 'Priya',
             pronouns: 'they/them',
             skinColor: ti === 0 ? '#f2c7a0' : '#a87049',
@@ -6292,19 +6048,15 @@ export class KettleTownEngine {
             shoeColor: '#111827',
             hatStyle: 'None',
             hatColor: '#111827',
-          });
-          diner.position.set(tx, -0.14, 0.75);
-          const ll = diner.getObjectByName('leftLeg');
-          const rl = diner.getObjectByName('rightLeg');
-          if (ll) ll.rotation.x = -1.45;
-          if (rl) rl.rotation.x = -1.45;
+          }, 'sit');
+          diner.position.set(tx, 0.09, 0.75);
           this.interiorGroup.add(diner);
         }
       });
 
       // Queuing customer at counter with floating white order-bubble indicator
       if (mode === 'cafe_rosa' || mode === 'red_lion' || mode === 'tandoori' || mode === 'pennyfields') {
-        const queuer = buildCharacterMesh({
+        const queuer = this.resident({
           name: 'Customer',
           pronouns: 'they/them',
           skinColor: '#e6b89c',
@@ -6333,7 +6085,7 @@ export class KettleTownEngine {
       }
 
       const npcColor = mode === 'cafe_rosa' ? '#b91c1c' : mode === 'pennyfields' ? '#166534' : mode === 'hutch_hay' ? '#4d7c0f' : '#1e3a5f';
-      const npc = buildCharacterMesh({
+      const npc = this.resident({
         name: 'Host', pronouns: 'they/them', skinColor: '#e6b89c', height: 'Average',
         hairColor: '#4a3121', hairStyle: 'Short', facialHair: 'None', glasses: 'None',
         topStyle: 'Jumper', topColor: npcColor, topPattern: 'Plain', bottomColor: '#1f2937',
@@ -6597,10 +6349,11 @@ export class KettleTownEngine {
           const custSig = `${gig.id}|${gig.customerCoatColor || '#2563eb'}`;
           if (custSig !== this.lastScranCustomerSig) {
             this.lastScranCustomerSig = custSig;
+            this.releaseResidents(this.scranCustomerGroup);
             while (this.scranCustomerGroup.children.length > 0) {
               this.scranCustomerGroup.remove(this.scranCustomerGroup.children[0]);
             }
-            const npcMesh = buildCharacterMesh({
+            const npcMesh = this.resident({
               name: gig.customerName,
               pronouns: 'they/them',
               skinColor: gig.customerSkinColor || '#f2c7a0',
@@ -7409,6 +7162,14 @@ export class KettleTownEngine {
       this.playerCharMesh.animate(dt, mode, this.livePlayerHeading);
     }
 
+    // Idle merchants and seated customers keep breathing and blinking.
+    // Skip invisible interiors and unloaded districts.
+    for (const [resident, pose] of this.residents) {
+      let node: THREE.Object3D | null = resident;
+      while (node && node.visible && node !== this.scene) node = node.parent;
+      if (node === this.scene) resident.animate(dt, pose, resident.rotation.y);
+    }
+
     // 6. Animate Functional Home Fireplace Flames, Sparks & Warm Glow + Live Shower Spray!
     if (state.scene === 'home') {
       const fireOn = !!state.fireplaceOn;
@@ -7793,7 +7554,6 @@ export class KettleTownEngine {
               w.pos = w.axis === 'x' ? nx : nz;
               if (w.pos > w.max) w.dir = -1;
               if (w.pos < w.min) w.dir = 1;
-              w.walkPhase += dt * (w.speed * 5.2);
             }
           } else {
             // Even while paused, ensure a car never pushes through an NPC
@@ -7815,15 +7575,8 @@ export class KettleTownEngine {
           while (diff < -Math.PI) diff += Math.PI * 2;
           w.mesh.rotation.y += diff * Math.min(1, dt * 8);
 
-          const swing = paused ? 0 : Math.sin(w.walkPhase) * 0.58;
-          const ll = w.mesh.getObjectByName('leftLeg');
-          const rl = w.mesh.getObjectByName('rightLeg');
-          const la = w.mesh.getObjectByName('leftArm');
-          const ra = w.mesh.getObjectByName('rightArm');
-          if (ll) ll.rotation.x = swing;
-          if (rl) rl.rotation.x = -swing;
-          if (la) la.rotation.x = -swing * 0.65;
-          if (ra) ra.rotation.x = swing * 0.65;
+          const moving = !paused && w.stuckTimer === 0;
+          w.mesh.animate(dt, moving ? 'walk' : 'idle', w.mesh.rotation.y, w.speed / 1.85);
         });
       }
     }
@@ -7861,6 +7614,9 @@ export class KettleTownEngine {
   public dispose() {
     this.disposed = true;
     this.playerCharMesh?.dispose();
+    this.residents.forEach((_, resident) => resident.dispose());
+    this.residents.clear();
+    this.walkers.forEach(w => w.mesh.dispose());
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.glass.dispose();

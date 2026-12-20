@@ -3,15 +3,15 @@ import type { CharacterConfig } from '../../types/game';
 import { worn } from '../../data/character';
 import { batch, group, line, material, mesh, oval, surface, tau, v, type Mat, type Point } from './shapes';
 
-export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: boolean) {
+export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: boolean, crowd = false) {
   const cut = c.hairStyle,
     locks = group(parent);
   if (cut === 'Bald') return locks;
   const is = (...names: string[]) => names.includes(cut);
-  const curly = is('Afro', 'Curly'),
+  const curly = is('Afro', 'Curly', 'Short coils'),
     bob = is('Bob', 'French bob', 'Lob');
   const loose = bob || is('Long', 'Long layers', 'Waves', 'Ringlets');
-  const tied = is('Bun', 'Double buns', 'Ponytail', 'High pony', 'Braided pony', 'Twin braids');
+
   const tucked = worn(c).includes('Headphones'),
     pack = worn(c).includes('Backpack');
   const hat = c.hatStyle !== 'None',
@@ -19,48 +19,28 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
   const puff = hat ? 0.65 : vol,
     highlight = (c.highlights ?? 16) / 100;
   const color = new T.Color(c.hairColor),
-    materialHair = material('#ffffff', 0.49);
+    materialHair = material('#ffffff', 0.82);
   materialHair.vertexColors = true;
-  if (typeof document !== 'undefined') {
-    // Fine fibres run along the growth direction in each lock's own UV space.
-    const tex = document.createElement('canvas');
-    tex.width = 256;
-    tex.height = 256;
-    const ctx = tex.getContext('2d')!;
-    ctx.fillStyle = '#f4f4f4';
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 285; i++) {
-      const a = i * 2.731,
-        x = i % 256;
-      ctx.strokeStyle = i % 3 === 0 ? '#ffffffc0' : 'rgba(45,27,21,' + (0.19 + 0.13 * Math.cos(i * 2)) + ')';
-      ctx.lineWidth = 0.55 + Math.abs(Math.cos(a));
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.bezierCurveTo(x + 3 * Math.cos(a), 94, x + 2 * Math.sin(i), 142, x, 256);
-      ctx.stroke();
-    }
-    const map = new T.CanvasTexture(tex);
-    map.colorSpace = T.SRGBColorSpace;
-    map.anisotropy = 4;
-    materialHair.map = materialHair.bumpMap = map;
-    materialHair.bumpScale = 0.002;
-  }
-  const base = material(c.hairColor, 0.54);
-  const nape = is('Fade', 'Crop', 'Short') ? -0.047 : -0.107;
-  const side = is('Fade', 'Crop') ? 0.051 : 0.016;
+  // Broad sculpted locks and a soft highlight, like the shapes in the town.
+  const base = material(c.hairColor, 0.86);
+  const cropped = is('Buzz cut', 'Crew cut', 'Short coils', 'Undercut', 'Top knot', 'Fade', 'Textured crop');
+  const nape = cropped || is('Crop', 'Short') ? -0.06 : -0.103;
+  const side = is('Fade', 'Crop', 'Top knot', 'Undercut') ? 0.043 : 0.009;
   // Each lock follows a curved centre line. Parallel transport keeps its
   // elliptical section from flipping as the tangent turns across the crown.
   let seed = 1;
   function lock(points: Point[], width: number, depth: number, taper = 0.85, thin = false) {
     const path = new T.CatmullRomCurve3(points.map((p) => v(...p)));
-    const sides = thin ? 6 : distant ? 7 : 14;
-    const rows = thin
-      ? distant
-        ? 8
-        : 12
-      : distant
-        ? Math.max(9, points.length)
-        : Math.max(14, points.length * 3);
+    const sides = crowd ? 5 : thin ? 6 : distant ? 7 : 12;
+    const rows = crowd
+      ? Math.min(11, points.length + 2)
+      : thin
+        ? distant
+          ? 8
+          : 12
+        : distant
+          ? Math.max(9, points.length)
+          : Math.max(14, points.length * 3);
     const colors: number[] = [];
     const id = seed++,
       tone = 0.86 + 0.15 * Math.sin(id * 3.17);
@@ -82,10 +62,10 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
       const r = (0.63 + 0.37 * Math.sin(Math.PI * Math.pow(t, 0.63))) * (1 - taper * t ** 4);
       const gloss = Math.pow(Math.max(0, Math.cos(3 * a + id + t * 0.62)), 6);
       const light =
-        (tone + 0.095 * Math.sin(a * 5 + id) + gloss * highlight * 1.6) * (0.78 + 0.26 * Math.sin(t * 2.6));
+        (tone + 0.05 * Math.sin(a * 3 + id) + gloss * highlight * 1.15) * (0.78 + 0.26 * Math.sin(t * 2.6));
       const strand = color
         .clone()
-        .multiplyScalar(light * 1.34)
+        .multiplyScalar(light * 1.15)
         .lerp(new T.Color('#ebbc8f'), highlight * gloss * 0.13);
       colors.push(...strand.toArray());
       const q = p
@@ -102,7 +82,7 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
   // Sweep the entire hairline up into one continuous part. The crown
   // follows an ellipsoid, avoiding a seam between scalp and fringe.
   const crownColors: number[] = [];
-  const crown = surface(distant ? 80 : 192, distant ? 14 : 32, (u, t) => {
+  const crown = surface(crowd ? 32 : distant ? 60 : 112, crowd ? 7 : distant ? 12 : 22, (u, t) => {
     const a = (u - 0.5) * tau,
       f = Math.cos(a),
       s = Math.sin(a);
@@ -119,18 +99,24 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
     const q = v(s * Math.cos(b), Math.sin(b), f * Math.cos(b))
       .lerp(v(rootX, rootY, rootZ), t)
       .normalize();
-    const waves = Math.sin(23 * a + 0.6 * Math.sin(4 * t + a) + 0.78 * Math.sin(7 * a));
+    const waves = Math.sin(14 * a + 0.6 * Math.sin(4 * t + a) + 0.78 * Math.sin(7 * a));
     const lift = Math.sin(Math.PI * t) ** 0.6;
-    const ridge = lift * (0.004 * waves + 0.0015 * Math.sin(52 * a - 3 * t));
+    const ridge = lift * (0.004 * waves + 0.0006 * Math.sin(29 * a - 3 * t));
     const rise =
       (is('Pompadour') ? 0.061 : is('Fade', 'Short', 'Crop') ? 0.006 : is('Curtains', 'Pixie') ? 0.032 : 0.019) *
       puff;
-    const body = 1 + rise * (0.8 + 0.2 * f) * lift * 4 + ridge * 6;
-    const tone = (1.23 + waves * (0.1 + 0.23 * highlight) + 0.09 * Math.cos(41 * a)) * (1 - 0.23 * t ** 18);
+    const body = is('Buzz cut')
+      ? 0.985 + lift * 0.009
+      : 1 + (cropped ? 0.005 : rise) * (0.8 + 0.2 * f) * lift * 4 + ridge * (cropped ? 2 : 5);
+    const tone = (1.03 + waves * (0.055 + 0.22 * highlight)) * (1 - 0.12 * t ** 18);
     const dye = color
       .clone()
       .multiplyScalar(tone)
       .lerp(new T.Color('#ebbc8f'), highlight * (waves + 1) * 0.017);
+    if (cropped) {
+      const fade = is('Buzz cut') ? 0.18 : is('Fade') ? 0.37 : 0.22;
+      dye.lerp(new T.Color(c.skinColor), fade * (1 - T.MathUtils.smoothstep(t, 0.04, 0.53)));
+    }
     crownColors.push(...dye.toArray());
     return [
       q.x * (0.13 + 0.006 * puff) * body,
@@ -139,15 +125,64 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
     ];
   });
   crown.setAttribute('color', new T.Float32BufferAttribute(crownColors, 3));
-  const uv = crown.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 7);
-  if (materialHair.map) materialHair.map.wrapS = T.RepeatWrapping;
   materialHair.side = T.DoubleSide;
   mesh(locks, crown, materialHair);
+  // Follow a comb direction across the forehead, then taper towards the nape.
+  if (!hat && is('Crew cut', 'Undercut', 'Quiff', 'Brushed back', 'Textured crop')) {
+    const quiff = is('Quiff'),
+      frayed = is('Textured crop'),
+      crew = is('Crew cut');
+    const count = crowd ? 8 : 12;
+    const sweep = is('Undercut') ? 0.06 : quiff ? 0.036 : 0;
+    for (let i = 0; i <= count; i++) {
+      const t = (2 * i) / count - 1,
+        x = t * 0.099,
+        edge = t * t;
+      const height = (crew ? 0.011 : quiff ? 0.057 : is('Undercut') ? 0.032 : 0.024) * vol;
+      const wave = frayed ? 0.015 * Math.sin(i * 7.9) : 0.003 * Math.sin(i * 5);
+      const low = frayed ? 0.063 + wave : crew ? 0.093 : 0.088 + wave + 0.006 * Math.sin(t * 4);
+      const pts: Point[] = [
+        [x - sweep * 0.22, low + 0.006 - 0.018 * edge, frayed ? 0.125 - 0.046 * edge : 0.096 - 0.046 * edge],
+        [x - sweep * 0.22, low - 0.018 * edge, 0.119 - 0.047 * edge],
+        [
+          x - sweep * 0.12,
+          0.127 + height * 0.51 + wave - 0.041 * edge,
+          0.108 + (quiff ? 0.021 : 0) - 0.042 * edge,
+        ],
+        [x + sweep * 0.36, 0.163 + height - 0.052 * edge, 0.064 - 0.031 * edge],
+        [x * 0.91 + sweep * 0.66, 0.179 + height * 0.59 - 0.041 * edge, -0.006],
+        [x * 0.82 + sweep * 0.53, 0.145 + height * 0.27 - 0.027 * edge, -0.092],
+        [x * 0.76 + sweep * 0.33, 0.086 - 0.008 * edge, -0.13 + 0.031 * edge],
+        [x * 0.62, 0.053, -0.106 + 0.027 * edge],
+      ];
+      if (frayed) pts.reverse();
+      lock(pts, crowd ? 0.026 : 0.02, crew ? 0.017 : 0.024, frayed ? 0.99 : 0.74);
+    }
+  }
+  if (is('Top knot')) {
+    const y = hat ? 0.041 : 0.184,
+      z = hat ? -0.156 : -0.061;
+    oval(locks, metal, 0, y - 0.017, z, 0.043, 0.016, 0.042);
+    oval(locks, base, 0, y + 0.014, z, 0.065, 0.044, 0.061);
+    for (let k = 0; k < 5; k++) {
+      const a = (tau * k) / 5;
+      lock(
+        [
+          [0, y, z],
+          [0.047 * Math.cos(a), y + 0.008, z + 0.047 * Math.sin(a)],
+          [0.031 * Math.cos(a), y + 0.05, z + 0.031 * Math.sin(a)],
+          [0, y + 0.045, z],
+        ],
+        0.019,
+        0.02,
+        0.61,
+      );
+    }
+  }
   if (!curly || hat) {
     for (const s of [-1, 1]) {
       if ((loose && !fringe) || is('Pixie', 'Curtains', 'Side parting', 'Pompadour')) {
-        for (let j = 0; j < 8; j++) {
+        for (let j = 0; j < 8; j += crowd ? 3 : 2) {
           const d = j * 0.005;
           const end = loose ? (bob ? -0.117 : -0.206) - j * 0.008 : -0.018 - j * 0.007;
           const flick = is('Waves', 'Long layers', 'Ringlets') ? 0.016 : 0;
@@ -166,8 +201,8 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
             pts[3] = [s * (0.115 + d * 0.33), 0.043, 0.055 - d * 0.75];
             pts.splice(4, 3, [s * 0.125, 0.024, 0.032], [s * 0.123, end * 0.38, 0.012]);
           }
-          lock(pts, (0.007 + j * 0.0005) * vol, 0.0085, 0.995);
-          if (!distant && j % 2 === 0)
+          lock(pts, (0.011 + j * 0.0005) * vol, 0.012, 0.985);
+          if (!distant && j === 2)
             lock(
               pts.map(([x, y, z]) => [x - s * 0.005, y + 0.002, z + 0.009]),
               0.0017,
@@ -180,7 +215,7 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
     }
   }
   if (fringe)
-    for (let i = -9; i <= 9; i++) {
+    for (let i = -9; i <= 9; i += 2) {
       const x = i * 0.011,
         end = (cut === 'French bob' ? 0.056 : 0.074) - 0.013 * (i / 9) ** 2 + 0.003 * Math.sin(i * 4);
       lock(
@@ -190,25 +225,29 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
           [x, 0.087, 0.135 - 2.7 * x * x],
           [x + 0.003, end, 0.131 - 3 * x * x],
         ],
-        0.012,
-        0.012,
-        0.48,
+        0.016,
+        0.016,
+        0.6,
       );
     }
   if (curly) {
     const afro = cut === 'Afro',
-      amount = afro ? 7 : 5;
+      amount = afro ? 6 : 4;
     for (let row = 0; row < amount; row++) {
-      const count = 24 - row * 3;
+      const count = (crowd ? 17 : 21) - row * 2;
       for (let i = 0; i < count; i++) {
         const a = ((i + row * 0.5) * tau) / count,
           f = Math.cos(a);
-        const phi = T.MathUtils.lerp(-0.09 + 0.45 * f, 1.48, row / (amount - 1));
+        const phi = T.MathUtils.lerp(
+          is('Short coils') ? 0.52 + 0.1 * f : -0.09 + 0.45 * f,
+          1.48,
+          row / (amount - 1),
+        );
         const r = 0.13 * Math.cos(phi),
           x = r * Math.sin(a),
           z = -0.014 + r * f;
         const y = 0.026 + 0.166 * Math.sin(phi),
-          w = (afro ? 0.048 : 0.031) * puff * (0.97 + 0.13 * Math.sin(i * 43 + row));
+          w = (afro ? 0.048 : is('Short coils') ? 0.023 : 0.034) * puff * (0.97 + 0.13 * Math.sin(i * 43 + row));
         const loop: Point[] = Array.from({ length: 8 }, (_, j) => {
           const b = (tau * j) / 6;
           return [
@@ -226,7 +265,7 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
       cut === 'French bob' ? 0.134 : cut === 'Bob' ? 0.177 : cut === 'Lob' ? 0.262 : cut === 'Long' ? 0.54 : 0.434;
     const curl = cut === 'Ringlets' ? 0.018 : cut === 'Waves' ? 0.016 : cut === 'Long layers' ? 0.007 : 0;
     // The front locks fall over the shoulders, with the rest behind the neck.
-    for (let i = 0; i <= 32; i++) {
+    for (let i = 0; i <= 32; i += 2) {
       const a = 1.23 + (i * (tau - 2.46)) / 32,
         s = Math.sin(a),
         f = Math.cos(a);
@@ -253,8 +292,8 @@ export function hair(parent: T.Group, c: CharacterConfig, metal: Mat, distant: b
         );
         path.push([x, y, z + curl * Math.cos(a2) * t]);
       }
-      lock(path, 0.023 * vol, 0.022 * vol, bob ? 0.6 : 0.98);
-      if (!distant && i % 2 === 0)
+      lock(path, 0.032 * vol, 0.03 * vol, bob ? 0.6 : 0.98);
+      if (!distant && i % 6 === 0)
         lock(
           path.map(([x, y, z]) => [x + s * 0.018, y - 0.005, z + 0.017 * f]),
           0.003,

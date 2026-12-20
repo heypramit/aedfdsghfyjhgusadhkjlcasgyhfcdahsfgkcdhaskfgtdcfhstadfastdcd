@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { CharacterConfig } from '../../types/game';
-import { batch, disposeCharacter, group, material } from './shapes';
+import { batch, packResident, disposeCharacter, group, material } from './shapes';
 import { face } from './face';
 import { hair } from './hair';
 import { headwear } from './accessories';
@@ -25,7 +25,7 @@ export class Avatar extends T.Group {
   private rig = group(this);
   private pelvis = group(this.rig, 0, 0.86);
   private body = group(this.pelvis, 0, -0.86);
-  private head = group(this.body, 0, 1.63, 0);
+  private head = group(this.body, 0, 1.646, 0);
   private eyes: T.Group[];
   private joints: ReturnType<typeof outfit>;
   private flex: Flex[] = [];
@@ -36,8 +36,12 @@ export class Avatar extends T.Group {
   private pace = 0;
   private heading?: number;
   // The town camera can use fewer samples along the same curves and surfaces.
-  constructor(c: CharacterConfig, distant = false) {
+  constructor(c: CharacterConfig, distant = false, crowd = false) {
     super();
+    this.rig.userData.crowd = crowd;
+    this.body.userData.crowd = this.head.userData.crowd = crowd;
+    this.rig.scale.set(1.09, 1, 1.09);
+    this.head.scale.set(1.49, 1.32, 1.42);
     const cfg = {
       ...c,
       frame:
@@ -47,17 +51,26 @@ export class Avatar extends T.Group {
       metal = material(c.metalColor ?? '#d6ac6e', 0.3, 0.48),
       leather = material(c.accessoryColor ?? '#493838', 0.46);
     this.scale.y = c.height === 'Shorter' ? 0.93 : c.height === 'Taller' ? 1.07 : 1;
-    this.eyes = face(this.head, cfg, skin, metal, distant);
-    const locks = hair(this.head, cfg, metal, distant);
+    this.eyes = face(this.head, cfg, skin, metal, distant, crowd);
+    const locks = hair(this.head, cfg, metal, distant, crowd);
     for (const m of locks.children)
-      if (m instanceof T.Mesh && m.geometry.attributes.color) {
+      if (!crowd && m instanceof T.Mesh && m.geometry.attributes.color) {
         this.flex.push(flexible(m, -0.395, -0.08, 0.8));
       }
     headwear(this.head, cfg, metal, leather);
     batch(this.head);
     this.joints = outfit(this.rig, this.body, cfg, skin, metal, leather, this.flex);
+    if (crowd) packResident(this.rig);
+    for (const { arm, leg, s } of this.joints) {
+      arm.name = s < 0 ? 'leftArm' : 'rightArm';
+      leg.name = s < 0 ? 'leftLeg' : 'rightLeg';
+    }
   }
-  animate(delta: number, mode: Motion, heading: number) {
+  startAt(phase: number) {
+    this.phase = phase;
+    this.elapsed = phase;
+  }
+  animate(delta: number, mode: Motion, heading: number, cadence = 1) {
     const dt = T.MathUtils.clamp(delta, 0, 0.08);
     this.elapsed += dt;
     const sitting = mode === 'sit',
@@ -65,7 +78,7 @@ export class Avatar extends T.Group {
     this.pace = T.MathUtils.damp(this.pace, mode === 'run' ? 1.65 : mode === 'walk' ? 1 : 0, 9, dt);
     const speed = this.pace,
       run = Math.max(0, speed - 1) / 0.65;
-    this.phase += (6.8 + run * 3) * dt * Math.min(1, speed * 4);
+    this.phase += (6.8 + run * 3) * cadence * dt * Math.min(1, speed * 4);
     const step = Math.sin(this.phase),
       beat = Math.cos(this.phase),
       breath = Math.sin(this.elapsed * 2.07);

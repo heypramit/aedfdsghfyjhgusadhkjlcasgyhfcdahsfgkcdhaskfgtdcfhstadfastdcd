@@ -1,15 +1,17 @@
 import * as T from 'three';
+import { townPreview } from './townPreview';
 import type { CharacterConfig } from '../../types/game';
 import { Avatar, type Motion } from './avatar';
 import { disposeCharacter, material, mesh } from './shapes';
 
-export type Focus = 'Full' | 'Face' | 'Outfit';
+export type Focus = 'Full' | 'Face' | 'Outfit' | 'Town';
 export class StudioPreview {
   private renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
   private scene = new T.Scene();
   private camera = new T.PerspectiveCamera(26, 1, 0.03, 18);
   private platform = new T.Group();
   private avatar?: Avatar;
+  private town?: ReturnType<typeof townPreview>;
   private signature = '';
   private resizeObserver: ResizeObserver;
   private frame = 0;
@@ -104,17 +106,34 @@ export class StudioPreview {
       if (!avatar) return;
       avatar.rotation.y = this.angle;
       avatar.animate(dt, this.motion, this.angle);
+      const town = this.focus === 'Town';
+      if (town && !this.town) {
+        this.town = townPreview();
+        scene.add(this.town.root);
+      }
+      if (this.town) {
+        this.town.root.visible = town;
+        if (town) this.town.animate(dt, this.motion);
+      }
+      this.platform.visible = !town;
       const full = this.focus === 'Full',
         portrait = this.focus === 'Face';
       const h = avatar.scale.y;
-      const extent = Math.max(
-        (full ? 2.25 : portrait ? 0.684 : 1.38) * h,
-        (full ? 1.02 : portrait ? 0.57 : 0.85) / camera.aspect,
-      );
+      const extent = town
+        ? Math.max(3.04, 3.99 / camera.aspect)
+        : Math.max(
+            (full ? 2.32 : portrait ? 0.92 : 1.42) * h,
+            (full ? 1.02 : portrait ? 0.68 : 0.85) / camera.aspect,
+          );
       this.zoom = T.MathUtils.damp(this.zoom, extent, 17, dt);
-      this.centre = T.MathUtils.damp(this.centre, (full ? 0.93 : portrait ? 1.563 : 1.048) * h, 17, dt);
+      this.centre = T.MathUtils.damp(
+        this.centre,
+        town ? 0.91 : (full ? 0.98 : portrait ? 1.625 : 1.048) * h,
+        17,
+        dt,
+      );
       const dist = this.zoom / (2 * Math.tan((camera.fov * Math.PI) / 360));
-      camera.position.set(0, this.centre + dist * (full ? 0.076 : 0.03), dist);
+      camera.position.set(0, this.centre + dist * (town ? 0.215 : full ? 0.076 : 0.03), dist);
       camera.lookAt(0, this.centre, 0);
       renderer.render(scene, camera);
     };
@@ -138,6 +157,7 @@ export class StudioPreview {
     this.resizeObserver.disconnect();
     this.avatar?.dispose();
     disposeCharacter(this.platform);
+    if (this.town) disposeCharacter(this.town.root);
     this.scene.traverse((o) => {
       if (o instanceof T.DirectionalLight) o.shadow.dispose();
     });
