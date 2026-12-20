@@ -85,13 +85,13 @@ export function headwear(head: T.Group, c: CharacterConfig, metal: Mat, leather:
 
 export function wrist(hand: T.Group, s: number, c: CharacterConfig, metal: Mat, leather: Mat, skin: Mat) {
   const extras = worn(c);
-  oval(hand, skin, 0, -0.303, 0, 0.029, 0.056, 0.04);
-  oval(hand, skin, -0.01 * s, -0.304, 0.033, 0.016, 0.039, 0.016).rotation.x = -0.42;
+  oval(hand, skin, 0, -0.303, 0, 0.037, 0.058, 0.044);
+  oval(hand, skin, -0.015 * s, -0.304, 0.035, 0.02, 0.039, 0.019).rotation.x = -0.42;
   for (let i = 0; i < 4; i++) {
     const z = (i - 1.5) * 0.017;
-    oval(hand, skin, 0, -0.356, z, 0.014, 0.046 - 0.006 * Math.abs(i - 2), 0.0097).rotation.z = -s * 0.13;
+    oval(hand, skin, 0, -0.356, z, 0.021, 0.042 - 0.006 * Math.abs(i - 2), 0.0097).rotation.z = -s * 0.13;
     if (i === 1 && extras.includes('Rings'))
-      ring(hand, metal, 0, -0.353, z, 0.014, 0.0028).rotation.x = Math.PI / 2;
+      ring(hand, metal, 0, -0.353, z, 0.021, 0.0028).rotation.x = Math.PI / 2;
   }
   if (s === 1 && extras.includes('Watch')) {
     const band = ring(hand, leather, 0, -0.254, 0, 0.041, 0.009);

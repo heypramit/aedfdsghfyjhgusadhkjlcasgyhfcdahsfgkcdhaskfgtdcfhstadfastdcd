@@ -4,6 +4,8 @@ import * as T from 'three';
 import { Avatar } from '../src/engine/character/avatar';
 import {
   applyLook,
+  beardStyles,
+  builds,
   bottoms,
   extras,
   fabrics,
@@ -18,6 +20,8 @@ import {
   worn,
 } from '../src/data/character';
 import { CLOTHING_CATALOG } from '../src/data/systemsData';
+import { STREET_NPC_ROSTER } from '../src/data/worldData';
+import { streetLook, residentLook, residentSeed } from '../src/data/residents';
 import { createInitialState } from '../src/state/useGameStore';
 
 const base = createInitialState().character;
@@ -67,6 +71,7 @@ test('All cuts, outfits, accessories and poses have finite coordinates and stay 
       {
         ...applyLook(base, presets[i % presets.length]),
         hairStyle,
+        facialHair: beardStyles[i % beardStyles.length],
         hatStyle: hats[i % hats.length],
         topStyle: tops[i % tops.length],
         topPattern: fabrics[i % fabrics.length],
@@ -126,4 +131,88 @@ test('A running midi dress stays close to the legs on turns and keeps its seam c
     }
   }
   avatar.dispose();
+});
+
+test("Men's starting looks cover distinct builds without changing identity", () => {
+  const c = {
+    ...base,
+    name: 'Jo',
+    pronouns: 'they/them' as const,
+    beardColor: '#b4b0ae',
+    shoulderWidth: 114,
+    waistWidth: 95,
+  };
+  const men = Object.keys(looks)
+    .filter((name) => looks[name].frame === 'Masculine')
+    .map((name) => applyLook(c, name));
+  assert.deepEqual(new Set(men.map((c) => c.bodyBuild)), new Set(builds));
+  assert.ok(new Set(men.map((c) => c.hairStyle)).size >= 6);
+  for (const look of men) {
+    assert.equal(look.pronouns, c.pronouns);
+    assert.equal(look.name, c.name);
+    assert.equal(look.skinColor, c.skinColor);
+    assert.equal(look.beardColor, undefined);
+    assert.equal(look.shoulderWidth, 100);
+    assert.equal(look.waistWidth, 100);
+  }
+});
+
+test('Shoulder and waist adjustments change their own part of the silhouette', () => {
+  const measure = (shoulderWidth: number, waistWidth: number) => {
+    const model = new Avatar({ ...applyLook(base, 'Skate park'), shoulderWidth, waistWidth }, true);
+    const shoulder = model.getObjectByName('rightArm')!.position.x;
+    const torso = model.getObjectByName('Torso') as T.Mesh;
+    const p = torso.geometry.getAttribute('position');
+    let waist = 0;
+    // Only the waist band. Above 1.091 the shirt blends toward the shoulders.
+    for (let i = 0; i < p.count; i++)
+      if (p.getY(i) > 1.063 && p.getY(i) < 1.0911) waist = Math.max(waist, p.getX(i));
+    model.dispose();
+    return { shoulder, waist };
+  };
+  const normal = measure(100, 100),
+    broad = measure(115, 100),
+    slim = measure(100, 88);
+  assert.ok(slim.waist > 0 && slim.waist < normal.waist * 0.94);
+  assert.equal(slim.shoulder, normal.shoulder);
+  assert.ok(broad.shoulder > normal.shoulder * 1.1);
+  assert.equal(broad.waist, normal.waist);
+});
+
+test('Town residents retain their colours, unique looks and the player’s joint animation at a lower draw count', () => {
+  const identities = new Set<string>();
+  for (const p of STREET_NPC_ROSTER) {
+    const look = streetLook(p);
+    assert.equal(look.name, p.name);
+    assert.equal(look.skinColor, p.skinColor);
+    assert.equal(look.topColor, p.coatColor);
+    assert.equal(look.hairColor, p.hairColor);
+    assert.equal(residentLook(look), look);
+    assert.ok(look.frame);
+    identities.add([look.frame, look.bodyBuild, look.hairStyle, look.topStyle].join('/'));
+    const npc = new Avatar(look, true, true),
+      player = new Avatar(look, true);
+    let calls = 0;
+    npc.traverse((o) => {
+      if (o instanceof T.Mesh) calls++;
+    });
+    assert.ok(calls > 0 && calls <= 20, p.name + ' uses ' + calls + ' draws');
+    for (const avatar of [player, npc]) {
+      avatar.startAt((residentSeed(look) % 4096) / 512);
+      for (let i = 0; i < 10; i++) avatar.animate(1 / 30, 'walk', 0);
+    }
+    for (const part of ['leftArm', 'rightArm', 'leftLeg', 'rightLeg']) {
+      const playerJoint = player.getObjectByName(part)!,
+        joint = npc.getObjectByName(part)!;
+      assert.deepEqual(joint.position, playerJoint.position);
+      assert.equal(joint.rotation.x, playerJoint.rotation.x);
+    }
+    const bounds = new T.Box3().setFromObject(npc, true);
+    assert.ok(Math.abs(bounds.min.y) < 0.04 && bounds.max.y > 1.5 && bounds.max.y < 2.3, p.name);
+    npc.animate(1 / 30, 'sit', 0);
+    assert.ok(npc.getObjectByName('leftLeg')!.rotation.x < -1);
+    npc.dispose();
+    player.dispose();
+  }
+  assert.equal(identities.size, STREET_NPC_ROSTER.length);
 });

@@ -215,19 +215,38 @@ export function outfit(
     is = (...names: string[]) => names.includes(style);
   const dress = is('Dress'),
     shortSleeves = is('Polo', 'T-Shirt', 'Blouse', 'Dress', 'Wrap top');
-  const lapel = is('Jacket', 'Cardigan', 'Coat', 'Suit', 'Blazer', 'Vest');
-  const collar = is('Polo', 'Shirt', 'Suit', 'Blazer', 'Coat');
+  const crowd = !!rig.userData.crowd;
+  const lapel = is('Overshirt', 'Jacket', 'Cardigan', 'Coat', 'Suit', 'Blazer', 'Vest');
+  const collar = is('Overshirt', 'Polo', 'Shirt', 'Suit', 'Blazer', 'Coat');
   const skirt = dress || ['Pleated skirt', 'Midi skirt'].includes(c.bottomStyle ?? '');
   const fit = c.fit === 'Relaxed' ? 1.09 : c.fit === 'Tailored' ? 0.96 : 1;
-  const bulk = c.bodyBuild === 'Athletic' ? 1.08 : c.bodyBuild === 'Slim' ? 0.92 : 1;
-  const w = (female ? 0.192 : male ? 0.226 : 0.206) * bulk,
-    hip = (female ? 0.186 : 0.169) * bulk;
-  const waist = hip * (female ? 0.79 : 0.95) * fit;
-  const d = (female ? 0.134 : 0.129) * fit;
+  // Shoulder span, hip width, waist ease and sleeve thickness are independent.
+  const [shoulders, pelvis, middle, bulk] = {
+    Slim: [0.92, 0.92, 0.91, 0.87],
+    Average: [1, 1, 1, 1],
+    Athletic: [1.1, 1.01, 0.94, 1.13],
+    Broad: [1.15, 1.1, 1.04, 1.12],
+    Stocky: [1.065, 1.16, 1.1, 1.14],
+    Full: [1.09, 1.22, 1.15, 1.16],
+  }[c.bodyBuild ?? 'Average'];
+  const w =
+    (female ? 0.19 : male ? 0.224 : 0.204) *
+    shoulders *
+    T.MathUtils.clamp((c.shoulderWidth ?? 100) / 100, 0.89, 1.15);
+  const hip = (female ? 0.184 : male ? 0.179 : 0.173) * pelvis;
+  const waist =
+    hip *
+    (female ? 0.84 : male ? 1.015 : 0.97) *
+    fit *
+    middle *
+    T.MathUtils.clamp((c.waistWidth ?? 100) / 100, 0.88, 1.14);
+  const d = (female ? 0.134 : 0.133) * fit;
+  const cutFabric = (color: string, pattern: CharacterConfig['topPattern'], accent?: string) =>
+    crowd ? material(color, 0.9) : fabric(color, pattern, accent);
   const accent = c.accentColor ?? '#f1dfbd';
-  const cloth = fabric(c.topColor, c.topPattern, accent),
+  const cloth = cutFabric(c.topColor, c.topPattern, accent),
     rib = material(tint(c.topColor, 0.76), 0.9);
-  const pants = fabric(c.bottomColor, c.bottomStyle === 'Jeans' || !c.bottomStyle ? 'Denim' : 'Plain');
+  const pants = cutFabric(c.bottomColor, c.bottomStyle === 'Jeans' || !c.bottomStyle ? 'Denim' : 'Plain');
   const hem = material(tint(c.bottomColor, 0.7)),
     inset = material(accent, 0.81);
   const shoes = material(c.shoeColor, 0.48),
@@ -236,14 +255,14 @@ export function outfit(
     flats = c.shoeStyle === 'Ballet flats';
   const casual = !c.shoeStyle || ['Trainers', 'High tops'].includes(c.shoeStyle);
   const hemY = is('Coat') ? 0.758 : dress ? 0.99 : skirt ? 0.976 : 0.875;
-  const poof = is('Puffer') ? 1.11 : 1;
+  const poof = is('Puffer') ? 1.11 : is('Bomber') ? 1.06 : 1;
   const profile: Section[] = [
     [hemY, hip * (dress ? 1 : 1.12) * Math.max(1, fit), (dress ? 0.142 : 0.155) * Math.max(1, fit)],
     [hemY + 0.017, hip * (dress ? 1 : 1.12) * Math.max(1, fit), (dress ? 0.142 : 0.155) * Math.max(1, fit)],
     [hemY + 0.048, hip * (dress ? 0.97 : 1.1) * Math.max(1, fit), (dress ? 0.139 : 0.149) * Math.max(1, fit)],
-    [1.056, waist * 1.02, 0.113 * fit],
-    [1.091, waist, 0.117 * fit],
-    [1.15, waist * 1.036, d * 0.92],
+    [1.056, waist * 1.02, 0.119 * fit * middle],
+    [1.091, waist, 0.12 * fit * middle],
+    [1.15, (waist + w * fit * 0.93) * 0.51, d * 0.93 * Math.sqrt(middle)],
     [1.21, w * 0.93 * fit, d, 0.006],
     [1.264, w * 0.98 * fit, d, 0.011],
     [1.336, w * 1.05, d * 0.9, 0.004],
@@ -254,7 +273,7 @@ export function outfit(
   ];
   const torso = mesh(
     body,
-    surface(64, 48, (u, t) => {
+    surface(crowd ? 14 : 64, crowd ? 12 : 48, (u, t) => {
       const [y, r, depth, z] = contour(profile, t),
         a = (u - 0.5) * tau;
       const puff = is('Puffer') ? 0.045 * Math.sin(y * 77) : 0;
@@ -263,7 +282,8 @@ export function outfit(
     }),
     cloth,
   );
-  flex.push(flexible(torso, hemY, 1.134, is('Coat') ? 0.57 : 0.18));
+  torso.name = 'Torso';
+  if (!crowd) flex.push(flexible(torso, hemY, 1.134, is('Coat') ? 0.57 : 0.18));
   shape(body, skin, [
     [1.355, 0.083, 0.079],
     [1.437, 0.061, 0.062],
@@ -333,7 +353,7 @@ export function outfit(
       oval(body, metal, 0.004, y, lapel ? d + 0.021 : y > 1.18 ? d + 0.018 : 0.136, 0.008, 0.008, 0.005);
     }
   }
-  if (is('Puffer', 'Jacket', 'Coat')) {
+  if (is('Bomber', 'Puffer', 'Jacket', 'Coat')) {
     line(
       body,
       metal,
@@ -355,7 +375,35 @@ export function outfit(
         0.009,
       );
   }
-  if (is('Turtleneck', 'Jumper', 'T-Shirt', 'Hoodie')) {
+  if (is('Henley')) {
+    box(body, rib, 0, 1.288, d + 0.01, 0.038, 0.151, 0.013);
+    for (let i = 0; i < 3; i++) oval(body, inset, 0, 1.329 - i * 0.044, d + 0.021, 0.008, 0.008, 0.004);
+  }
+  if (is('Bomber')) {
+    shape(body, rib, [
+      [hemY - 0.003, hip * 1.2, 0.168],
+      [hemY + 0.042, hip * 1.2, 0.168],
+    ]);
+    for (const s of [-1, 1])
+      line(
+        body,
+        inset,
+        [
+          [s * 0.11, 1.385, 0.08],
+          [s * 0.192, 1.366, 0.074],
+          [s * w, 1.33, 0.07],
+        ],
+        0.009,
+      );
+  }
+  if (is('Overshirt')) {
+    for (const s of [-1, 1]) {
+      box(body, rib, 0.118 * s, 1.224, d - 0.009, 0.094, 0.093, 0.021, 0.009);
+      box(body, cloth, 0.118 * s, 1.265, d + 0.004, 0.106, 0.035, 0.017, 0.006);
+      oval(body, metal, 0.118 * s, 1.261, d + 0.016, 0.006, 0.006, 0.004);
+    }
+  }
+  if (is('Henley', 'Bomber', 'Turtleneck', 'Jumper', 'T-Shirt', 'Hoodie')) {
     const high = is('Turtleneck');
     shape(
       body,
@@ -387,7 +435,7 @@ export function outfit(
     }
   }
   if (worn(c).includes('Scarf')) {
-    const knit = fabric(c.accessoryColor ?? '#764444', 'Rib knit');
+    const knit = cutFabric(c.accessoryColor ?? '#764444', 'Rib knit');
     shape(
       body,
       knit,
@@ -402,7 +450,7 @@ export function outfit(
     );
     const tail = mesh(
       body,
-      surface(16, 22, (u, t) => {
+      surface(crowd ? 6 : 16, crowd ? 5 : 22, (u, t) => {
         const a = u * tau;
         return [
           0.08 - 0.04 * t + 0.043 * Math.sin(a),
@@ -412,15 +460,15 @@ export function outfit(
       }),
       knit,
     );
-    flex.push(flexible(tail, 1.008, 1.361, 0.36));
+    if (!crowd) flex.push(flexible(tail, 1.008, 1.361, 0.36));
   }
   bags(body, c, metal, leather, w * fit, d * poof);
   const joints = [];
   for (const s of [-1, 1]) {
-    const arm = group(body, s * w, 1.341, 0),
+    const arm = group(body, s * Math.max(w, waist * 0.95), 1.341, 0),
       elbow = group(arm, 0, -0.278, 0);
-    const armRadius = (female ? 0.057 : 0.069) * bulk * fit * poof;
-    const r = armRadius;
+    const r = (female ? 0.064 : 0.07) * bulk * fit * poof;
+    const forearmRadius = shortSleeves ? Math.min(0.068, r * 0.83) : r;
     const sleeve = is('Vest') ? inset : cloth;
     shape(
       arm,
@@ -439,20 +487,29 @@ export function outfit(
     );
     if (shortSleeves)
       shape(arm, skin, [
-        [-0.301, 0.037, 0.042],
-        [-0.268, 0.042, 0.047],
+        [-0.301, forearmRadius * 0.66, forearmRadius * 0.74],
+        [-0.268, forearmRadius * 0.74, forearmRadius * 0.79],
         [-0.127, r * 0.76, r * 0.79],
       ]);
-    oval(elbow, shortSleeves ? skin : sleeve, 0, 0, 0, r * 0.72, r * 0.8, r * 0.76);
+    oval(
+      elbow,
+      shortSleeves ? skin : sleeve,
+      0,
+      0,
+      0,
+      forearmRadius * 0.72,
+      forearmRadius * 0.8,
+      forearmRadius * 0.76,
+    );
     shape(
       elbow,
       shortSleeves ? skin : sleeve,
       [
-        [-0.26, 0.031, 0.033],
+        [-0.26, 0.035, 0.037],
         [-0.209, 0.041, 0.043],
-        [-0.118, r * 0.762, r * 0.8],
-        [-0.044, r * 0.81, r * 0.83],
-        [0.021, r * 0.73, r * 0.78],
+        [-0.118, forearmRadius * 0.762, forearmRadius * 0.8],
+        [-0.044, forearmRadius * 0.81, forearmRadius * 0.83],
+        [0.021, forearmRadius * 0.73, forearmRadius * 0.78],
       ],
       shortSleeves ? 0 : 0.02,
     );
@@ -461,7 +518,8 @@ export function outfit(
         [-0.242, 0.044, 0.045],
         [-0.205, 0.046, 0.048],
       ]);
-    wrist(elbow, s, c, metal, leather, skin);
+    if (crowd) oval(elbow, skin, 0, -0.311, 0, 0.043, 0.077, 0.047);
+    else wrist(elbow, s, c, metal, leather, skin);
     const leg = group(rig, s * hip * 0.492, 0.86, 0),
       knee = group(leg, 0, -0.389, 0);
     const shorts = c.bottomStyle === 'Shorts' || skirt,
@@ -525,11 +583,12 @@ export function outfit(
       );
     }
     const foot = group(knee, 0, -0.374, 0);
+    foot.scale.set(1.16, 1, 1.08);
     // Separate heel, tapered toe box, welt, tongue and laces.
     const outline = (mat: Mat, levels: Section[]) => {
       mesh(
         foot,
-        surface(40, levels.length - 1, (u, t) => {
+        surface(crowd ? 10 : 40, levels.length - 1, (u, t) => {
           const [y, rx, rz, z] = contour(levels, t),
             a = (u - 0.5) * tau;
           const toe = Math.cos(a);
@@ -567,7 +626,7 @@ export function outfit(
         [0.108, 0.063, 0.068, -0.005],
         [0.119, 0.056, 0.061, -0.005],
       ]);
-    if (casual) {
+    if (casual && !crowd) {
       for (let k = 0; k < 5; k++) {
         const y = 0.018 - k * 0.012,
           z = 0.055 + k * 0.013;
@@ -612,7 +671,7 @@ export function outfit(
     const pleats = c.bottomStyle === 'Pleated skirt';
     const panel = mesh(
       rig,
-      surface(columns * detail, rows * detail, (u, t) => {
+      surface(crowd ? 20 : columns * detail, crowd ? 8 : rows * detail, (u, t) => {
         const a = (u - 0.5) * tau;
         const r =
           hip * 1.04 +
@@ -624,7 +683,7 @@ export function outfit(
     );
     panel.name = 'Skirt';
     panel.material.side = T.DoubleSide;
-    flex.push(drape(panel, y, pleats ? 168 : dress ? 94 : 128, joints, hip));
+    if (!crowd) flex.push(drape(panel, y, pleats ? 168 : dress ? 94 : 128, joints, hip));
   } else {
     shape(rig, pants, [
       [0.854, hip * 0.85, 0.05],

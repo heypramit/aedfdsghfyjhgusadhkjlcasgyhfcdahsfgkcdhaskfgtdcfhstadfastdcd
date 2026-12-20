@@ -27,7 +27,10 @@ export type Accessory = typeof import('../data/character').extras[number];
 
 export interface CharacterConfig {
   frame?: 'Neutral' | 'Feminine' | 'Masculine';
-  faceShape?: 'Oval' | 'Round' | 'Angular' | 'Heart';
+  faceShape?: 'Oval' | 'Round' | 'Angular' | 'Heart' | 'Square' | 'Long';
+  shoulderWidth?: number;
+  waistWidth?: number;
+  beardColor?: string;
   browStyle?: 'Soft' | 'Arched' | 'Straight' | 'Full';
   lipColor?: string;
   freckles?: boolean;
@@ -60,7 +63,7 @@ export interface CharacterConfig {
   hatColor: string;
   eyeColor?: string;
   expression?: 'Friendly' | 'Cool' | 'Cheerful' | 'Focused';
-  bodyBuild?: 'Slim' | 'Average' | 'Athletic';
+  bodyBuild?: typeof import('../data/character').builds[number];
   accessory?: 'None' | 'Scarf' | 'Backpack' | 'Headphones' | 'Watch';
 }
 

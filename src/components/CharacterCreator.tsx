@@ -20,7 +20,20 @@ import {
   Zap,
 } from 'lucide-react';
 import type { CharacterConfig as Config, Accessory } from '../types/game';
-import { applyLook, bottoms, extras, fabrics, hairCuts, hats, looks, shoes, tops, worn } from '../data/character';
+import {
+  applyLook,
+  beardStyles,
+  builds,
+  bottoms,
+  extras,
+  fabrics,
+  hairCuts,
+  hats,
+  looks,
+  shoes,
+  tops,
+  worn,
+} from '../data/character';
 import { StudioPreview, type Focus } from '../engine/character/preview';
 import type { Motion } from '../engine/character/avatar';
 import './characterStudio.css';
@@ -110,14 +123,17 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
       ? ['Clothes', 'Extras']
       : ['You', 'Face', 'Hair', 'Clothes', 'Extras'];
   const [tab, setTab] = useState<Tab>(available[0]);
-  const [config, setConfig] = useState(() =>
-    initial(fresh ? applyLook(initialConfig, 'Sunday stroll') : initialConfig),
-  );
+  const [startingConfig] = useState(() => initial(fresh ? applyLook(initialConfig, 'Off duty') : initialConfig));
+  const [config, setConfig] = useState(startingConfig);
   const [history, setHistory] = useState<Config[]>([]);
   const [future, setFuture] = useState<Config[]>([]);
   const [focus, setFocus] = useState<Focus>(mirror ? 'Face' : 'Full');
   const [motion, setMotion] = useState<Motion>('idle');
-  const [preset, setPreset] = useState<string | null>(fresh ? names[0] : null);
+  const [preset, setPreset] = useState<string | null>(fresh ? 'Off duty' : null);
+  const [collection, setCollection] = useState<'Men' | 'Women' | 'All'>(fresh ? 'Men' : 'All');
+  const visibleNames = names.filter(
+    (n) => collection === 'All' || looks[n].frame === (collection === 'Men' ? 'Masculine' : 'Feminine'),
+  );
   const preview = useRef<StudioPreview | null>(null),
     host = useRef<HTMLDivElement>(null),
     scroll = useRef<HTMLDivElement>(null);
@@ -148,6 +164,10 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
     setConfig({ ...config, ...patch });
     setFuture([]);
     if (!('name' in patch || 'pronouns' in patch)) setPreset(null);
+    if ('frame' in patch && !('name' in patch)) {
+      setCollection(patch.frame === 'Masculine' ? 'Men' : patch.frame === 'Feminine' ? 'Women' : 'All');
+    }
+    if (focus === 'Town') return;
     if ('hatStyle' in patch || 'glasses' in patch || 'hatColor' in patch) {
       setFocus('Face');
       preview.current?.front();
@@ -180,16 +200,30 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
       bottomColor: pick(palette),
       accessories: [...new Set([pick(extras), pick(extras), pick(extras)])],
     };
-    change(mirror ? features : wardrobe ? outfit : { ...features, ...outfit });
+    change(
+      mirror
+        ? features
+        : wardrobe
+          ? outfit
+          : {
+              ...features,
+              ...outfit,
+              bodyBuild: pick(builds),
+              faceShape: pick(['Round', 'Long', 'Angular', 'Square', 'Oval', 'Heart'] as const),
+              facialHair: config.frame === 'Masculine' ? pick(beardStyles) : 'None',
+              beardColor: undefined,
+            },
+    );
   }
   function switchTab(next: Tab) {
     setTab(next);
-    setFocus(['Hair', 'Face'].includes(next) ? 'Face' : 'Full');
+    if (focus !== 'Town') setFocus(['Hair', 'Face'].includes(next) ? 'Face' : 'Full');
     if (scroll.current) scroll.current.scrollTop = 0;
   }
   const equipped = worn(config);
   function toggle(item: Accessory) {
     change({ accessories: equipped.includes(item) ? equipped.filter((a) => a !== item) : [...equipped, item] });
+    if (focus === 'Town') return;
     if (!equipped.includes(item) && item === 'Backpack') {
       setFocus('Outfit');
       preview.current?.front();
@@ -246,7 +280,7 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
           <input
             aria-label={'Custom ' + label.toLowerCase()}
             type="color"
-            value={String(config[key] ?? colors[0])}
+            value={String(config[key] ?? (key === 'beardColor' ? config.hairColor : colors[0]))}
             onChange={(e) => change({ [key]: e.target.value }, key)}
           />
         </label>
@@ -280,8 +314,13 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
             <ArrowLeft size={16} /> Back
           </button>
           <div className="kw-focus">
-            {(['Full', 'Face', 'Outfit'] as Focus[]).map((f) => (
-              <button key={f} aria-pressed={focus === f} onClick={() => setFocus(f)}>
+            {(['Full', 'Face', 'Outfit', 'Town'] as Focus[]).map((f) => (
+              <button
+                key={f}
+                aria-label={f === 'Full' ? 'Full body' : undefined}
+                aria-pressed={focus === f}
+                onClick={() => setFocus(f)}
+              >
                 {f === 'Face' ? 'Portrait' : f}
               </button>
             ))}
@@ -289,6 +328,7 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
         </div>
         <div
           className="kw-viewport"
+          data-focus={focus}
           ref={host}
           aria-label="Drag to rotate character"
           onPointerDown={(e) => {
@@ -357,18 +397,24 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
                   onChange={(e) => change({ name: e.target.value }, 'name')}
                 />
               </label>
-              {choices('Pronouns', 'pronouns', ['she/her', 'he/him', 'they/them'])}
               <fieldset>
-                <legend>Ready-to-wear looks</legend>
+                <legend>Starting looks</legend>
+                <div className="kw-options kw-groups" role="group" aria-label="Look collection">
+                  {(['Men', 'Women', 'All'] as const).map((label) => (
+                    <button key={label} aria-pressed={collection === label} onClick={() => setCollection(label)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <div className="kw-looks">
-                  {names.map((n) => (
+                  {visibleNames.map((n) => (
                     <button
                       key={n}
                       aria-pressed={preset === n}
                       onClick={() => {
                         change(applyLook(config, n));
                         setPreset(n);
-                        setFocus('Full');
+                        if (focus !== 'Town') setFocus('Full');
                         preview.current?.front();
                       }}
                     >
@@ -377,21 +423,27 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
                           <i key={i} style={{ background: color }} />
                         ))}
                       </span>
-                      {n}
+                      <b>{n}</b>
+                      <small>
+                        {looks[n].hairStyle} · {looks[n].bodyBuild ?? 'Average'}
+                      </small>
                     </button>
                   ))}
                 </div>
               </fieldset>
               {choices('Frame', 'frame', ['Feminine', 'Neutral', 'Masculine'])}
-              {choices('Build', 'bodyBuild', ['Slim', 'Average', 'Athletic'])}
+              {choices('Build', 'bodyBuild', builds, true)}
+              {slider('Shoulders', 'shoulderWidth', 89, 115)}
+              {slider('Waist', 'waistWidth', 88, 114)}
               {choices('Height', 'height', ['Shorter', 'Average', 'Taller'])}
+              {choices('Pronouns', 'pronouns', ['she/her', 'he/him', 'they/them'])}
               {swatches('Skin tone', 'skinColor', skins)}
             </>
           )}
           {tab === 'Face' && (
             <>
               {swatches('Skin tone', 'skinColor', skins)}
-              {choices('Face shape', 'faceShape', ['Oval', 'Round', 'Heart', 'Angular'])}
+              {choices('Face shape', 'faceShape', ['Oval', 'Round', 'Heart', 'Angular', 'Square', 'Long'], true)}
               {choices('Expression', 'expression', ['Friendly', 'Cheerful', 'Focused', 'Cool'])}
               {swatches('Eyes', 'eyeColor', eyes)}
               {slider('Eye size', 'eyeSize', 85, 115)}
@@ -426,8 +478,20 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
               {swatches('Hair colour', 'hairColor', hairColors)}
               {slider('Volume', 'hairVolume', 80, 125)}
               {slider('Highlights', 'highlights', 0, 100, 16)}
+              {choices('Facial hair', 'facialHair', beardStyles, true)}
+              {config.facialHair !== 'None' && (
+                <>
+                  {swatches('Beard colour', 'beardColor', hairColors)}
+                  <button
+                    className="kw-match"
+                    aria-pressed={!config.beardColor}
+                    onClick={() => change({ beardColor: undefined })}
+                  >
+                    {!config.beardColor && <Check size={14} />} Match hair colour
+                  </button>
+                </>
+              )}
               {choices('Hairstyle', 'hairStyle', hairCuts, true)}
-              {choices('Facial hair', 'facialHair', ['None', 'Stubble', 'Moustache', 'Full beard'])}
             </>
           )}
           {tab === 'Clothes' && (
@@ -483,8 +547,9 @@ export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onC
         <footer>
           <button
             onClick={() => {
-              change(initial(initialConfig));
-              setPreset(null);
+              change(startingConfig);
+              setPreset(fresh ? 'Off duty' : null);
+              setCollection(fresh ? 'Men' : 'All');
               setFocus(mirror ? 'Face' : 'Full');
               preview.current?.front();
             }}

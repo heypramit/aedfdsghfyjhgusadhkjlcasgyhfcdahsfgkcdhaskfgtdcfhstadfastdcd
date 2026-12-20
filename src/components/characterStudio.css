@@ -75,6 +75,10 @@
   cursor: grab;
   touch-action: none;
 }
+.kw-viewport[data-focus='Face'],
+.kw-viewport[data-focus='Outfit'] {
+  mask-image: linear-gradient(black 90%, transparent);
+}
 .kw-viewport:active {
   cursor: grabbing;
 }
@@ -564,5 +568,57 @@
   }
   .kw-viewport {
     inset: 0 0 12%;
+  }
+}
+
+.kw-groups {
+  margin-bottom: 10px;
+}
+.kw-looks button {
+  gap: 4px;
+  padding: 10px 2px;
+}
+.kw-looks b {
+  font-weight: 660;
+}
+.kw-looks small {
+  font-size: 11px;
+  color: #536961;
+}
+.kw-match {
+  margin: -5px 0 20px;
+  border: 1px solid var(--rule);
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.kw-options.kw-wide:has(button:nth-child(6):last-child) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.kw-stage .kw-focus button {
+  padding: 8px 12px;
+}
+.kw-rotate {
+  background: #f4f7f0b8;
+  border-radius: 35px;
+}
+@media (max-width: 1050px) {
+  .kw-stage .kw-focus button {
+    padding: 7px 8px;
+  }
+}
+@media (max-width: 820px) and (orientation: portrait), (max-width: 650px) {
+  .kw-looks small {
+    font-size: 10px;
+  }
+  .kw-looks button {
+    padding: 7px 2px;
+  }
+  .kw-stage .kw-focus button {
+    padding: 5px 9px;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .kw-stage .kw-focus button {
+    padding: 4px 7px;
   }
 }
