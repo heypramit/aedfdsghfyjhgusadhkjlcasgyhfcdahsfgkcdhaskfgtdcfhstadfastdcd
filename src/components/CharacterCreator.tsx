@@ -1,611 +1,506 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { RotateCcw, RotateCw, Shuffle, Undo2, ArrowLeft, Check } from 'lucide-react';
-import { CharacterConfig } from '../types/game';
-import { CharacterPreviewRenderer } from '../engine/TownEngine';
-import { soundEngine } from '../audio/soundEngine';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Dices,
+  Footprints,
+  Glasses,
+  Leaf,
+  PersonStanding,
+  Redo2,
+  Rotate3d,
+  RotateCcw,
+  Scissors,
+  Shirt,
+  Smile,
+  Undo2,
+  UserRound,
+  Zap,
+} from 'lucide-react';
+import type { CharacterConfig as Config, Accessory } from '../types/game';
+import { applyLook, bottoms, extras, fabrics, hairCuts, hats, looks, shoes, tops, worn } from '../data/character';
+import { StudioPreview, type Focus } from '../engine/character/preview';
+import type { Motion } from '../engine/character/avatar';
+import './characterStudio.css';
 
-interface CharacterCreatorProps {
-  initialConfig: CharacterConfig;
-  mode?: 'new_life' | 'mirror' | 'wardrobe';
+interface Props {
+  initialConfig: Config;
+  mode?: 'new_life' | 'mirror' | 'wardrobe' | 'studio';
   onBack: () => void;
-  onConfirm: (cfg: CharacterConfig) => void;
+  onConfirm: (cfg: Config) => void;
 }
 
-const SKIN_SWATCHES = ['#f5d5c0', '#e6b89c', '#d19a75', '#b0744e', '#8d5524', '#5c3821'];
-const HAIR_SWATCHES = ['#1a1a1a', '#4a3121', '#8a5a36', '#c99748', '#b84a27', '#cbd5e1', '#7e22ce', '#0f766e', '#be185d'];
-const EYE_SWATCHES = ['#1e293b', '#3b2416', '#1d4ed8', '#15803d', '#6b7280', '#92400e'];
-const CLOTHES_SWATCHES = ['#1f5c7a', '#22543d', '#c9332b', '#b45309', '#4338ca', '#7e22ce', '#1f2937', '#d97706', '#be185d', '#e2e8f0'];
-const HAIR_STYLES = ['Side parting', 'Short', 'Pompadour', 'Bob', 'Long', 'Ponytail', 'Curly', 'Afro', 'Bun', 'Bald'];
-const FACIAL_HAIR = ['None', 'Stubble', 'Moustache', 'Full beard'];
-const EXPRESSIONS: NonNullable<CharacterConfig['expression']>[] = ['Friendly', 'Cheerful', 'Cool', 'Focused'];
-const BODY_BUILDS: NonNullable<CharacterConfig['bodyBuild']>[] = ['Slim', 'Average', 'Athletic'];
-const ACCESSORIES: NonNullable<CharacterConfig['accessory']>[] = ['None', 'Scarf', 'Backpack', 'Headphones', 'Watch'];
-const GLASSES: CharacterConfig['glasses'][] = ['None', 'Square', 'Round', 'Sunglasses'];
-const TOP_STYLES = ['Jumper', 'T-Shirt', 'Hoodie', 'Shirt', 'Jacket', 'Coat', 'Suit'];
-const HAT_STYLES: CharacterConfig['hatStyle'][] = ['None', 'Beanie', 'Cap', 'Flat cap', 'Santa hat'];
-const RANDOM_NAMES = ['Morgan', 'Sam', 'Alex', 'Charlie', 'Jamie', 'Robin', 'Jess', 'Owen', 'Priya', 'Toby', 'Hannah', 'Elliot'];
+const tabs = { You: UserRound, Face: Smile, Hair: Scissors, Clothes: Shirt, Extras: Glasses };
+type Tab = keyof typeof tabs;
+const palette = [
+  '#faf1de',
+  '#e0bd96',
+  '#b68155',
+  '#9e4f36',
+  '#763348',
+  '#c8786d',
+  '#c89a4a',
+  '#496253',
+  '#20877b',
+  '#295273',
+  '#383955',
+  '#22252b',
+];
+const skins = [
+  '#f6d9c8',
+  '#e6b89c',
+  '#daa57e',
+  '#d19166',
+  '#ba7953',
+  '#a96545',
+  '#844732',
+  '#693a2b',
+  '#48291e',
+  '#341c16',
+];
+const hairColors = [
+  '#17151a',
+  '#291d20',
+  '#49271f',
+  '#713e2b',
+  '#a0542e',
+  '#c3905a',
+  '#e6c88d',
+  '#dad7d1',
+  '#706669',
+  '#944868',
+  '#563967',
+  '#1f6562',
+];
+const eyes = ['#231924', '#472d22', '#88543c', '#b78139', '#4d644a', '#58877b', '#4a7693', '#73849c', '#2c3e50'];
+const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
+const names = Object.keys(looks);
+const motions = [
+  ['idle', PersonStanding],
+  ['walk', Footprints],
+  ['run', Zap],
+] as const;
+const initial = (c: Config): Config => ({
+  frame: c.pronouns === 'she/her' ? 'Feminine' : c.pronouns === 'he/him' ? 'Masculine' : 'Neutral',
+  browStyle: 'Soft',
+  faceShape: 'Oval',
+  fit: 'Regular',
+  eyeColor: '#2c3e50',
+  expression: 'Friendly',
+  bodyBuild: 'Average',
+  shoeStyle: 'Trainers',
+  bottomStyle: 'Jeans',
+  metalColor: '#d6ac6e',
+  accessoryColor: '#493838',
+  accentColor: '#f1dfbd',
+  ...c,
+  accessories: worn(c),
+  accessory: 'None',
+});
 
-const HairPreviewSvg: React.FC<{ style: string; hairColor: string; skinColor: string }> = ({
-  style,
-  hairColor,
-  skinColor,
-}) => (
-  <svg viewBox="0 0 40 40" className="w-9 h-9 mx-auto mb-1">
-    <circle cx="20" cy="23" r="10.5" fill={skinColor} stroke="rgba(0,0,0,0.12)" strokeWidth="1" />
-    <circle cx="16.5" cy="23" r="1.2" fill="#1e293b" />
-    <circle cx="23.5" cy="23" r="1.2" fill="#1e293b" />
-    {style === 'Side parting' && (
-      <path d="M9 21 C9 11, 31 11, 31 21 C27 16, 19 15, 13 19 Z" fill={hairColor} />
-    )}
-    {style === 'Short' && (
-      <path d="M10 19 C10 12, 30 12, 30 19 C26 16, 14 16, 10 19 Z" fill={hairColor} />
-    )}
-    {style === 'Pompadour' && (
-      <path d="M10 19 C9 8, 28 6, 31 17 C27 15, 16 15, 10 19 Z" fill={hairColor} />
-    )}
-    {style === 'Bob' && (
-      <path d="M8 29 L9 17 C10 10, 30 10, 31 17 L32 29 L28 29 L28 19 C24 16, 16 16, 12 19 L12 29 Z" fill={hairColor} />
-    )}
-    {style === 'Long' && (
-      <path d="M7 36 L9 17 C10 10, 30 10, 31 17 L33 36 L27 36 L27 19 C24 16, 16 16, 13 19 L13 36 Z" fill={hairColor} />
-    )}
-    {style === 'Ponytail' && (
-      <>
-        <path d="M10 19 C10 11, 30 11, 30 19 C25 16, 15 16, 10 19 Z" fill={hairColor} />
-        <path d="M29 18 Q36 22 33 33 Q29 29 28 21 Z" fill={hairColor} />
-      </>
-    )}
-    {style === 'Curly' && (
-      <>
-        <circle cx="13" cy="14" r="5" fill={hairColor} />
-        <circle cx="20" cy="12" r="5.5" fill={hairColor} />
-        <circle cx="27" cy="14" r="5" fill={hairColor} />
-        <circle cx="10" cy="19" r="3.5" fill={hairColor} />
-        <circle cx="30" cy="19" r="3.5" fill={hairColor} />
-      </>
-    )}
-    {style === 'Afro' && <circle cx="20" cy="17" r="13" fill={hairColor} opacity="0.96" />}
-    {style === 'Bun' && (
-      <>
-        <circle cx="20" cy="9" r="5" fill={hairColor} />
-        <path d="M10 19 C10 12, 30 12, 30 19 C25 16, 15 16, 10 19 Z" fill={hairColor} />
-      </>
-    )}
-  </svg>
-);
-
-export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
-  initialConfig,
-  mode = 'new_life',
-  onBack,
-  onConfirm,
-}) => {
-  const [cfg, setCfg] = useState<CharacterConfig>(initialConfig);
-  const [history, setHistory] = useState<CharacterConfig[]>([]);
-  const [tab, setTab] = useState<'You' | 'Hair' | 'Face' | 'Clothes'>(
-    mode === 'mirror' ? 'Hair' : mode === 'wardrobe' ? 'Clothes' : 'You'
+export function CharacterCreator({ initialConfig, mode = 'new_life', onBack, onConfirm }: Props) {
+  const mirror = mode === 'mirror',
+    wardrobe = mode === 'wardrobe',
+    fresh = mode === 'new_life';
+  const available: Tab[] = mirror
+    ? ['Face', 'Hair']
+    : wardrobe
+      ? ['Clothes', 'Extras']
+      : ['You', 'Face', 'Hair', 'Clothes', 'Extras'];
+  const [tab, setTab] = useState<Tab>(available[0]);
+  const [config, setConfig] = useState(() =>
+    initial(fresh ? applyLook(initialConfig, 'Sunday stroll') : initialConfig),
   );
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const previewRef = useRef<CharacterPreviewRenderer | null>(null);
-  const draggingRef = useRef(false);
-  const lastXRef = useRef(0);
-
+  const [history, setHistory] = useState<Config[]>([]);
+  const [future, setFuture] = useState<Config[]>([]);
+  const [focus, setFocus] = useState<Focus>(mirror ? 'Face' : 'Full');
+  const [motion, setMotion] = useState<Motion>('idle');
+  const [preset, setPreset] = useState<string | null>(fresh ? names[0] : null);
+  const preview = useRef<StudioPreview | null>(null),
+    host = useRef<HTMLDivElement>(null),
+    scroll = useRef<HTMLDivElement>(null);
+  const drag = useRef<number | null>(null);
+  const edit = useRef({ key: '', at: 0 });
   useEffect(() => {
-    if (!mountRef.current) return;
-    const renderer = new CharacterPreviewRenderer(mountRef.current, cfg);
-    previewRef.current = renderer;
+    const scene = new StudioPreview(host.current!);
+    preview.current = scene;
     return () => {
-      renderer.dispose();
-      previewRef.current = null;
+      scene.dispose();
+      preview.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
   useEffect(() => {
-    previewRef.current?.updateCharacter(cfg);
-  }, [cfg]);
-
-  const updateCfg = (patch: Partial<CharacterConfig>) => {
-    setHistory((h) => [...h.slice(-14), cfg]);
-    setCfg((prev) => ({ ...prev, ...patch }));
-  };
-
-  const handleUndo = () => {
-    if (history.length === 0) return;
-    soundEngine.playClick();
-    const prev = history[history.length - 1];
-    setHistory((h) => h.slice(0, -1));
-    setCfg(prev);
-  };
-
-  const handleSurprise = () => {
-    soundEngine.playClick();
-    const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
-    updateCfg({
-      name: mode === 'new_life' ? pick(RANDOM_NAMES) : cfg.name,
-      skinColor: mode === 'new_life' ? pick(SKIN_SWATCHES) : cfg.skinColor,
-      height: mode === 'new_life' ? pick(['Shorter', 'Average', 'Taller'] as const) : cfg.height,
-      bodyBuild: mode === 'new_life' ? pick(BODY_BUILDS) : cfg.bodyBuild,
-      hairColor: mode !== 'wardrobe' ? pick(HAIR_SWATCHES) : cfg.hairColor,
-      hairStyle: mode !== 'wardrobe' ? pick(HAIR_STYLES) : cfg.hairStyle,
-      eyeColor: mode !== 'wardrobe' ? pick(EYE_SWATCHES) : cfg.eyeColor,
-      expression: mode !== 'wardrobe' ? pick(EXPRESSIONS) : cfg.expression,
-      facialHair: mode !== 'wardrobe' ? pick(FACIAL_HAIR) : cfg.facialHair,
-      glasses: mode !== 'wardrobe' ? pick(GLASSES) : cfg.glasses,
-      topStyle: mode !== 'mirror' ? pick(TOP_STYLES) : cfg.topStyle,
-      topColor: mode !== 'mirror' ? pick(CLOTHES_SWATCHES) : cfg.topColor,
-      topPattern: mode !== 'mirror' ? pick(['Plain', 'Stripes'] as const) : cfg.topPattern,
-      bottomColor: mode !== 'mirror' ? pick(['#1f2937', '#1e3a5f', '#4b3b2c', '#374151', '#78350f']) : cfg.bottomColor,
-      shoeColor: mode !== 'mirror' ? pick(['#d9d9d9', '#1f2937', '#78350f', '#c9332b']) : cfg.shoeColor,
-      hatStyle: mode !== 'mirror' ? pick(['None', 'None', 'Beanie', 'Cap', 'Flat cap'] as const) : cfg.hatStyle,
-      hatColor: mode !== 'mirror' ? pick(CLOTHES_SWATCHES) : cfg.hatColor,
-      accessory: mode !== 'mirror' ? pick(ACCESSORIES) : cfg.accessory,
-    });
-  };
-
-  const tabs: ('You' | 'Hair' | 'Face' | 'Clothes')[] =
-    mode === 'mirror'
-      ? ['Hair', 'Face']
-      : mode === 'wardrobe'
-      ? ['Clothes']
-      : ['You', 'Hair', 'Face', 'Clothes'];
-
-  return (
-    <div className="fixed inset-0 z-50 bg-[#ece6d8] flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-      <div className="bg-[#f9f6ee] border border-[#d6cfc0] rounded-3xl shadow-2xl max-w-4xl w-full overflow-hidden flex flex-col md:flex-row">
-        {/* Left: Live 3D Rotatable Character Preview */}
-        <div className="md:w-[44%] bg-gradient-to-b from-[#e4ded0] to-[#cfc6b4] p-5 flex flex-col items-center justify-between relative min-h-[290px]">
-          <div className="w-full flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#525b66]">
-                {mode === 'mirror' ? 'Mirror' : mode === 'wardrobe' ? 'Wardrobe' : '13 Kindlewick'}
-              </p>
-              <h2 className="text-2xl font-extrabold text-[#1a1f24]">
-                {mode === 'mirror' ? 'Look in the mirror' : mode === 'wardrobe' ? 'Get changed' : "Who's moving in?"}
-              </h2>
-            </div>
-          </div>
-
-          <div
-            ref={mountRef}
-            onPointerDown={(e) => {
-              draggingRef.current = true;
-              lastXRef.current = e.clientX;
-            }}
-            onPointerMove={(e) => {
-              if (!draggingRef.current) return;
-              const dx = e.clientX - lastXRef.current;
-              lastXRef.current = e.clientX;
-              previewRef.current?.spinBy(dx * 0.015);
-            }}
-            onPointerUp={() => (draggingRef.current = false)}
-            onPointerLeave={() => (draggingRef.current = false)}
-            className="w-full h-[250px] sm:h-[320px] cursor-grab active:cursor-grabbing flex items-center justify-center"
+    preview.current?.setConfig(config);
+  }, [config]);
+  useEffect(() => {
+    if (preview.current) {
+      preview.current.focus = focus;
+      preview.current.motion = motion;
+    }
+  }, [focus, motion]);
+  function change(patch: Partial<Config>, continuous = '') {
+    const now = performance.now();
+    if (!continuous || continuous !== edit.current.key || now - edit.current.at > 650)
+      setHistory((old) => [...old.slice(-39), config]);
+    edit.current = { key: continuous, at: now };
+    setConfig({ ...config, ...patch });
+    setFuture([]);
+    if (!('name' in patch || 'pronouns' in patch)) setPreset(null);
+    if ('hatStyle' in patch || 'glasses' in patch || 'hatColor' in patch) {
+      setFocus('Face');
+      preview.current?.front();
+    } else if ('shoeStyle' in patch || 'shoeColor' in patch || 'bottomStyle' in patch) {
+      setFocus('Full');
+    }
+  }
+  function undo(redo = false) {
+    const items = redo ? future : history;
+    if (!items.length) return;
+    (redo ? setHistory : setFuture)((old) => [...old, config]);
+    (redo ? setFuture : setHistory)(items.slice(0, -1));
+    setConfig(items[items.length - 1]);
+    setPreset(null);
+    edit.current.key = '';
+  }
+  function shuffle() {
+    const features = {
+      hairStyle: pick(hairCuts),
+      hairColor: pick(hairColors),
+      eyeColor: pick(eyes),
+      freckles: Math.random() > 0.6,
+    };
+    const outfit = {
+      topStyle: pick(tops),
+      bottomStyle: pick(bottoms),
+      topPattern: pick(fabrics),
+      shoeStyle: pick(shoes),
+      topColor: pick(palette),
+      bottomColor: pick(palette),
+      accessories: [...new Set([pick(extras), pick(extras), pick(extras)])],
+    };
+    change(mirror ? features : wardrobe ? outfit : { ...features, ...outfit });
+  }
+  function switchTab(next: Tab) {
+    setTab(next);
+    setFocus(['Hair', 'Face'].includes(next) ? 'Face' : 'Full');
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }
+  const equipped = worn(config);
+  function toggle(item: Accessory) {
+    change({ accessories: equipped.includes(item) ? equipped.filter((a) => a !== item) : [...equipped, item] });
+    if (!equipped.includes(item) && item === 'Backpack') {
+      setFocus('Outfit');
+      preview.current?.front();
+      preview.current?.rotate(Math.PI - 0.33);
+    } else if (['Hair clips', 'Headphones', 'Hoops'].includes(item)) {
+      setFocus('Face');
+      preview.current?.front();
+      preview.current?.rotate(-0.52);
+    } else {
+      setFocus('Outfit');
+      preview.current?.front();
+      preview.current?.rotate(item === 'Bracelet' ? 0.95 : -0.82);
+    }
+  }
+  const choices = (label: string, key: keyof Config, values: readonly string[], wide = false) => (
+    <fieldset>
+      <legend>{label}</legend>
+      <div className={'kw-options' + (wide ? ' kw-wide' : '')}>
+        {values.map((value) => (
+          <button
+            key={value}
+            aria-pressed={config[key] === value}
+            onClick={() =>
+              change(
+                key === 'topStyle' && value === 'Dress' && !config.bottomStyle?.includes('skirt')
+                  ? { topStyle: value, bottomStyle: 'Midi skirt' }
+                  : { [key]: value },
+              )
+            }
+          >
+            {value}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+  const swatches = (label: string, key: keyof Config, colors = palette) => (
+    <fieldset>
+      <legend>{label}</legend>
+      <div className="kw-colors">
+        {colors.map((color) => (
+          <button
+            key={color}
+            style={{ background: color }}
+            title={label + ' ' + color}
+            aria-label={label + ' ' + color}
+            aria-pressed={config[key] === color}
+            onClick={() => change({ [key]: color })}
+          >
+            {config[key] === color && <Check size={15} />}
+          </button>
+        ))}
+        <label className="kw-custom" title={'Custom ' + label.toLowerCase()}>
+          <input
+            aria-label={'Custom ' + label.toLowerCase()}
+            type="color"
+            value={String(config[key] ?? colors[0])}
+            onChange={(e) => change({ [key]: e.target.value }, key)}
           />
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => previewRef.current?.spinBy(-0.7)}
-              className="px-3 py-1.5 rounded-full bg-white/80 hover:bg-white text-[#1f2937] text-xs font-bold flex items-center gap-1 shadow-sm cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Turn left
-            </button>
-            <span className="text-[11px] font-semibold text-[#525b66]">Drag to spin</span>
-            <button
-              onClick={() => previewRef.current?.spinBy(0.7)}
-              className="px-3 py-1.5 rounded-full bg-white/80 hover:bg-white text-[#1f2937] text-xs font-bold flex items-center gap-1 shadow-sm cursor-pointer"
-            >
-              Turn right <RotateCw className="w-3.5 h-3.5" />
-            </button>
+        </label>
+      </div>
+    </fieldset>
+  );
+  const slider = (label: string, key: keyof Config, min: number, max: number, base = 100) => (
+    <label className="kw-slider">
+      {label}
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={Number(config[key] ?? base)}
+        onChange={(e) => change({ [key]: Number(e.target.value) }, key)}
+      />
+      <output>{config[key] ?? base}%</output>
+    </label>
+  );
+  const eyewear = choices('Eyewear', 'glasses', ['None', 'Round', 'Square', 'Sunglasses']);
+  const icon = (title: string, Icon: typeof Undo2, action: () => void, disabled = false) => (
+    <button className="kw-icon" title={title} aria-label={title} onClick={action} disabled={disabled}>
+      <Icon size={18} />
+    </button>
+  );
+  return (
+    <section className="kw-studio" role="dialog" aria-modal="true" aria-label="Character studio">
+      <div className="kw-stage">
+        <div className="kw-stageTop">
+          <button className="kw-back" onClick={onBack}>
+            <ArrowLeft size={16} /> Back
+          </button>
+          <div className="kw-focus">
+            {(['Full', 'Face', 'Outfit'] as Focus[]).map((f) => (
+              <button key={f} aria-pressed={focus === f} onClick={() => setFocus(f)}>
+                {f === 'Face' ? 'Portrait' : f}
+              </button>
+            ))}
           </div>
         </div>
-
-        {/* Right: Tabbed Customizer */}
-        <div className="md:w-[56%] p-5 sm:p-6 flex flex-col justify-between">
-          <div>
-            {/* Tabs */}
-            <div className="flex gap-1.5 bg-[#ebe5d8] p-1 rounded-2xl mb-5">
-              {tabs.map((t) => (
-                <button
-                  key={t}
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setTab(t);
-                  }}
-                  className={`flex-1 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
-                    tab === t ? 'bg-[#22543d] text-white shadow' : 'text-[#4b5563] hover:text-[#1a1f24]'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-4 max-h-[340px] overflow-y-auto pr-1 phone-scroll">
-              {tab === 'You' && (
-                <>
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">First name</label>
-                    <input
-                      type="text"
-                      maxLength={18}
-                      value={cfg.name}
-                      onChange={(e) => updateCfg({ name: e.target.value })}
-                      className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d6cfc0] font-bold text-[#1a1f24] focus:outline-none focus:border-[#22543d]"
-                      placeholder="Morgan"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Pronouns</label>
-                    <div className="grid grid-cols-3 gap-2 mt-1.5">
-                      {(['he/him', 'she/her', 'they/them'] as const).map((p) => (
-                        <button
-                          key={p}
-                          onClick={() => updateCfg({ pronouns: p })}
-                          className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            cfg.pronouns === p
-                              ? 'bg-[#22543d] text-white border-[#22543d]'
-                              : 'bg-white text-[#374151] border-[#d6cfc0]'
-                          }`}
-                        >
-                          {p}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Skin tone</label>
-                    <div className="flex gap-2.5 mt-1.5 flex-wrap">
-                      {SKIN_SWATCHES.map((hex) => (
-                        <button
-                          key={hex}
-                          onClick={() => updateCfg({ skinColor: hex })}
-                          className={`w-9 h-9 rounded-full border-2 transition cursor-pointer ${
-                            cfg.skinColor === hex ? 'border-[#22543d] scale-110 ring-2 ring-[#22543d]/30' : 'border-black/15'
-                          }`}
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Height</label>
-                    <div className="grid grid-cols-3 gap-2 mt-1.5">
-                      {(['Shorter', 'Average', 'Taller'] as const).map((h) => (
-                        <button
-                          key={h}
-                          onClick={() => updateCfg({ height: h })}
-                          className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            cfg.height === h
-                              ? 'bg-[#22543d] text-white border-[#22543d]'
-                              : 'bg-white text-[#374151] border-[#d6cfc0]'
-                          }`}
-                        >
-                          {h}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Body build</label>
-                    <div className="grid grid-cols-3 gap-2 mt-1.5">
-                      {BODY_BUILDS.map((b) => (
-                        <button
-                          key={b}
-                          onClick={() => updateCfg({ bodyBuild: b })}
-                          className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            (cfg.bodyBuild || 'Average') === b
-                              ? 'bg-[#22543d] text-white border-[#22543d]'
-                              : 'bg-white text-[#374151] border-[#d6cfc0]'
-                          }`}
-                        >
-                          {b}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {tab === 'Hair' && (
-                <>
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Hair style (Live Preview)</label>
-                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-1.5">
-                      {HAIR_STYLES.map((hs) => (
-                        <button
-                          key={hs}
-                          onClick={() => updateCfg({ hairStyle: hs })}
-                          className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer flex flex-col items-center ${
-                            cfg.hairStyle === hs
-                              ? 'bg-[#22543d] text-white border-[#22543d] shadow-sm'
-                              : 'bg-white text-[#374151] border-[#d6cfc0] hover:border-[#22543d]/50'
-                          }`}
-                        >
-                          <HairPreviewSvg style={hs} hairColor={cfg.hairColor} skinColor={cfg.skinColor} />
-                          <span className="truncate w-full text-center">{hs}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Hair colour</label>
-                    <div className="flex gap-2.5 mt-1.5 flex-wrap">
-                      {HAIR_SWATCHES.map((hex) => (
-                        <button
-                          key={hex}
-                          onClick={() => updateCfg({ hairColor: hex })}
-                          className={`w-9 h-9 rounded-full border-2 transition cursor-pointer ${
-                            cfg.hairColor === hex ? 'border-[#22543d] scale-110 ring-2 ring-[#22543d]/30' : 'border-black/15'
-                          }`}
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {tab === 'Face' && (
-                <>
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Eye colour</label>
-                    <div className="flex gap-2.5 mt-1.5 flex-wrap">
-                      {EYE_SWATCHES.map((hex) => (
-                        <button
-                          key={hex}
-                          onClick={() => updateCfg({ eyeColor: hex })}
-                          className={`w-8 h-8 rounded-full border-2 transition cursor-pointer ${
-                            (cfg.eyeColor || '#1e293b') === hex ? 'border-[#22543d] scale-110 ring-2 ring-[#22543d]/30' : 'border-black/15'
-                          }`}
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Expression</label>
-                    <div className="grid grid-cols-4 gap-2 mt-1.5">
-                      {EXPRESSIONS.map((ex) => (
-                        <button
-                          key={ex}
-                          onClick={() => updateCfg({ expression: ex })}
-                          className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            (cfg.expression || 'Friendly') === ex
-                              ? 'bg-[#22543d] text-white border-[#22543d]'
-                              : 'bg-white text-[#374151] border-[#d6cfc0]'
-                          }`}
-                        >
-                          {ex}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Facial hair</label>
-                    <div className="grid grid-cols-2 gap-2 mt-1.5">
-                      {FACIAL_HAIR.map((fh) => (
-                        <button
-                          key={fh}
-                          onClick={() => updateCfg({ facialHair: fh })}
-                          className={`py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            cfg.facialHair === fh
-                              ? 'bg-[#22543d] text-white border-[#22543d]'
-                              : 'bg-white text-[#374151] border-[#d6cfc0]'
-                          }`}
-                        >
-                          {fh}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Glasses</label>
-                    <div className="grid grid-cols-2 gap-2 mt-1.5">
-                      {GLASSES.map((gl) => (
-                        <button
-                          key={gl}
-                          onClick={() => updateCfg({ glasses: gl })}
-                          className={`py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            cfg.glasses === gl
-                              ? 'bg-[#22543d] text-white border-[#22543d]'
-                              : 'bg-white text-[#374151] border-[#d6cfc0]'
-                          }`}
-                        >
-                          {gl}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {tab === 'Clothes' && (
-                <>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Top</label>
-                      <div className="flex flex-wrap gap-1.5 mt-1.5">
-                        {TOP_STYLES.map((ts) => (
-                          <button
-                            key={ts}
-                            onClick={() => updateCfg({ topStyle: ts })}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                              cfg.topStyle === ts ? 'bg-[#22543d] text-white border-[#22543d]' : 'bg-white border-[#d6cfc0]'
-                            }`}
-                          >
-                            {ts}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Pattern</label>
-                      <div className="flex gap-1.5 mt-1.5">
-                        {(['Plain', 'Stripes'] as const).map((pt) => (
-                          <button
-                            key={pt}
-                            onClick={() => updateCfg({ topPattern: pt })}
-                            className={`flex-1 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                              cfg.topPattern === pt ? 'bg-[#22543d] text-white border-[#22543d]' : 'bg-white border-[#d6cfc0]'
-                            }`}
-                          >
-                            {pt}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Top colour</label>
-                    <div className="flex gap-2 mt-1.5 flex-wrap">
-                      {CLOTHES_SWATCHES.map((hex) => (
-                        <button
-                          key={hex}
-                          onClick={() => updateCfg({ topColor: hex })}
-                          className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                            cfg.topColor === hex ? 'border-[#22543d] scale-110' : 'border-black/15'
-                          }`}
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Trousers</label>
-                      <div className="flex gap-2 mt-1.5 flex-wrap">
-                        {['#1f2937', '#1e3a5f', '#4b3b2c', '#374151', '#78350f', '#064e3b'].map((hex) => (
-                          <button
-                            key={hex}
-                            onClick={() => updateCfg({ bottomColor: hex })}
-                            className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                              cfg.bottomColor === hex ? 'border-[#22543d] scale-110' : 'border-black/15'
-                            }`}
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Shoes</label>
-                      <div className="flex gap-2 mt-1.5 flex-wrap">
-                        {['#e5e7eb', '#1f2937', '#78350f', '#b91c1c', '#1d4ed8'].map((hex) => (
-                          <button
-                            key={hex}
-                            onClick={() => updateCfg({ shoeColor: hex })}
-                            className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                              cfg.shoeColor === hex ? 'border-[#22543d] scale-110' : 'border-black/15'
-                            }`}
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Accessories</label>
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {ACCESSORIES.map((ac) => (
-                        <button
-                          key={ac}
-                          onClick={() => updateCfg({ accessory: ac })}
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                            (cfg.accessory || 'None') === ac ? 'bg-[#22543d] text-white border-[#22543d]' : 'bg-white border-[#d6cfc0]'
-                          }`}
-                        >
-                          {ac}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wider text-[#525b66]">Hat & colour</label>
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {HAT_STYLES.map((hs) => (
-                        <button
-                          key={hs}
-                          onClick={() => updateCfg({ hatStyle: hs })}
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                            cfg.hatStyle === hs ? 'bg-[#22543d] text-white border-[#22543d]' : 'bg-white border-[#d6cfc0]'
-                          }`}
-                        >
-                          {hs}
-                        </button>
-                      ))}
-                    </div>
-                    {cfg.hatStyle !== 'None' && (
-                      <div className="flex gap-2 mt-2 flex-wrap">
-                        {CLOTHES_SWATCHES.slice(0, 7).map((hex) => (
-                          <button
-                            key={hex}
-                            onClick={() => updateCfg({ hatColor: hex })}
-                            className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
-                              cfg.hatColor === hex ? 'border-[#22543d] scale-110' : 'border-black/15'
-                            }`}
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Footer actions */}
-          <div className="pt-4 mt-4 border-t border-[#e0d8c8] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  soundEngine.playClick();
-                  onBack();
-                }}
-                className="px-3.5 py-2.5 rounded-xl bg-[#ebe5d8] hover:bg-[#ded6c5] text-[#1f2937] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" /> Back
-              </button>
-              <button
-                onClick={handleUndo}
-                disabled={history.length === 0}
-                className="px-3 py-2.5 rounded-xl bg-[#ebe5d8] hover:bg-[#ded6c5] disabled:opacity-40 text-[#1f2937] text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Undo2 className="w-3.5 h-3.5" /> Undo
-              </button>
-              <button
-                onClick={handleSurprise}
-                className="px-3 py-2.5 rounded-xl bg-[#fef3c7] hover:bg-[#fde68a] text-[#92400e] text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Shuffle className="w-3.5 h-3.5" /> Surprise me
-              </button>
-            </div>
-
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                onConfirm({ ...cfg, name: cfg.name.trim() || 'Morgan' });
-              }}
-              className="px-5 py-2.5 rounded-xl bg-[#22543d] hover:bg-[#1a4330] text-white text-sm font-bold flex items-center gap-1.5 shadow-md cursor-pointer"
-            >
-              <Check className="w-4 h-4" />
-              {mode === 'new_life' ? 'Move in' : 'Save look'}
+        <div
+          className="kw-viewport"
+          ref={host}
+          aria-label="Drag to rotate character"
+          onPointerDown={(e) => {
+            drag.current = e.clientX;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
+          onPointerMove={(e) => {
+            if (drag.current !== null) {
+              preview.current?.rotate((e.clientX - drag.current) * 0.015);
+              drag.current = e.clientX;
+            }
+          }}
+        />
+        <div className="kw-rotate">
+          {icon('Turn left', ChevronLeft, () => preview.current?.rotate(-Math.PI / 4))}
+          <button title="Face forward" onClick={() => preview.current?.front()}>
+            <Rotate3d size={19} /> <span>Drag to rotate</span>
+          </button>
+          {icon('Turn right', ChevronRight, () => preview.current?.rotate(Math.PI / 4))}
+        </div>
+        <div className="kw-actions">
+          {motions.map(([m, Icon]) => (
+            <button key={m} aria-pressed={motion === m} onClick={() => setMotion(m)}>
+              <Icon size={16} />
+              {m.charAt(0).toUpperCase() + m.slice(1)}
             </button>
-          </div>
+          ))}
         </div>
       </div>
-    </div>
+      <div className="kw-editor">
+        <header>
+          <div>
+            <p className="kw-brand">
+              <Leaf size={14} /> Kindlewick
+            </p>
+            <h1>{mirror ? 'Dressing mirror' : wardrobe ? 'Wardrobe' : 'Character studio'}</h1>
+          </div>
+          <div className="kw-tools">
+            {icon('Undo', Undo2, () => undo(), !history.length)}
+            {icon('Redo', Redo2, () => undo(true), !future.length)}
+            {icon('Randomise', Dices, shuffle)}
+          </div>
+        </header>
+        <nav>
+          {available.map((t) => {
+            const Icon = tabs[t];
+            return (
+              <button key={t} aria-pressed={tab === t} onClick={() => switchTab(t)}>
+                <Icon size={17} />
+                {t}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="kw-scroll" ref={scroll}>
+          {tab === 'You' && (
+            <>
+              <label className="kw-name">
+                Name
+                <input
+                  maxLength={24}
+                  value={config.name}
+                  onChange={(e) => change({ name: e.target.value }, 'name')}
+                />
+              </label>
+              {choices('Pronouns', 'pronouns', ['she/her', 'he/him', 'they/them'])}
+              <fieldset>
+                <legend>Ready-to-wear looks</legend>
+                <div className="kw-looks">
+                  {names.map((n) => (
+                    <button
+                      key={n}
+                      aria-pressed={preset === n}
+                      onClick={() => {
+                        change(applyLook(config, n));
+                        setPreset(n);
+                        setFocus('Full');
+                        preview.current?.front();
+                      }}
+                    >
+                      <span>
+                        {[looks[n].hairColor, looks[n].topColor, looks[n].bottomColor].map((color, i) => (
+                          <i key={i} style={{ background: color }} />
+                        ))}
+                      </span>
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              {choices('Frame', 'frame', ['Feminine', 'Neutral', 'Masculine'])}
+              {choices('Build', 'bodyBuild', ['Slim', 'Average', 'Athletic'])}
+              {choices('Height', 'height', ['Shorter', 'Average', 'Taller'])}
+              {swatches('Skin tone', 'skinColor', skins)}
+            </>
+          )}
+          {tab === 'Face' && (
+            <>
+              {swatches('Skin tone', 'skinColor', skins)}
+              {choices('Face shape', 'faceShape', ['Oval', 'Round', 'Heart', 'Angular'])}
+              {choices('Expression', 'expression', ['Friendly', 'Cheerful', 'Focused', 'Cool'])}
+              {swatches('Eyes', 'eyeColor', eyes)}
+              {slider('Eye size', 'eyeSize', 85, 115)}
+              {slider('Nose size', 'noseSize', 75, 125)}
+              {choices('Brows', 'browStyle', ['Soft', 'Arched', 'Straight', 'Full'])}
+              {swatches('Lips', 'lipColor', [
+                '#da9081',
+                '#c4776b',
+                '#ab5951',
+                '#843e41',
+                '#a13c51',
+                '#782e3e',
+                '#712b47',
+                '#552635',
+              ])}
+              <fieldset>
+                <legend>Details</legend>
+                <div className="kw-options">
+                  {(['freckles', 'eyeliner'] as const).map((k) => (
+                    <button key={k} aria-pressed={!!config[k]} onClick={() => change({ [k]: !config[k] })}>
+                      {k === 'freckles' ? 'Freckles' : 'Eyeliner'}
+                      {config[k] && <Check size={14} />}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              {eyewear}
+            </>
+          )}
+          {tab === 'Hair' && (
+            <>
+              {swatches('Hair colour', 'hairColor', hairColors)}
+              {slider('Volume', 'hairVolume', 80, 125)}
+              {slider('Highlights', 'highlights', 0, 100, 16)}
+              {choices('Hairstyle', 'hairStyle', hairCuts, true)}
+              {choices('Facial hair', 'facialHair', ['None', 'Stubble', 'Moustache', 'Full beard'])}
+            </>
+          )}
+          {tab === 'Clothes' && (
+            <>
+              {choices('Top or dress', 'topStyle', tops, true)}
+              {swatches('Main colour', 'topColor')}
+              {choices('Fabric', 'topPattern', fabrics, true)}
+              {swatches('Detail colour', 'accentColor')}
+              {choices('Fit', 'fit', ['Tailored', 'Regular', 'Relaxed'])}
+              {config.topStyle === 'Dress' ? (
+                choices('Dress length', 'bottomStyle', ['Pleated skirt', 'Midi skirt'])
+              ) : (
+                <>
+                  {choices('Bottoms', 'bottomStyle', bottoms, true)}
+                  {swatches('Bottom colour', 'bottomColor')}
+                </>
+              )}
+              {choices('Shoes', 'shoeStyle', shoes, true)}
+              {swatches('Shoe colour', 'shoeColor')}
+            </>
+          )}
+          {tab === 'Extras' && (
+            <>
+              <div className="kw-count">
+                <b>Accessories · {equipped.length} on</b>
+                <button disabled={!equipped.length} onClick={() => change({ accessories: [] })}>
+                  <RotateCcw size={13} /> Remove all
+                </button>
+              </div>
+              <div className="kw-extras">
+                {extras.map((item) => (
+                  <button key={item} aria-pressed={equipped.includes(item)} onClick={() => toggle(item)}>
+                    <span>{equipped.includes(item) && <Check size={14} />}</span>
+                    {item}
+                  </button>
+                ))}
+              </div>
+              {swatches('Accessory colour', 'accessoryColor')}
+              {swatches('Metal finish', 'metalColor', [
+                '#d6ac6e',
+                '#efce89',
+                '#d0d6df',
+                '#c08070',
+                '#ac7642',
+                '#696775',
+              ])}
+              {eyewear}
+              {choices('Headwear', 'hatStyle', hats, true)}
+              {config.hatStyle !== 'None' && swatches('Hat colour', 'hatColor')}
+            </>
+          )}
+        </div>
+        <footer>
+          <button
+            onClick={() => {
+              change(initial(initialConfig));
+              setPreset(null);
+              setFocus(mirror ? 'Face' : 'Full');
+              preview.current?.front();
+            }}
+          >
+            <RotateCcw size={15} />
+            Reset
+          </button>
+          <button
+            disabled={!config.name.trim()}
+            onClick={() => onConfirm({ ...config, name: config.name.trim() })}
+          >
+            <Check size={17} />
+            {fresh ? 'Move in' : 'Save look'}
+          </button>
+        </footer>
+      </div>
+    </section>
   );
-};
+}

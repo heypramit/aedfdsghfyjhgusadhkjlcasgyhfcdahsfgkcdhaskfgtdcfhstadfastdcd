@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Camera, Check, Play, Save } from 'lucide-react';
+import { Camera, Check, Play, Save, Shirt } from 'lucide-react';
 import type { GameState } from '../types/game';
 import { formatTime } from '../data/worldData';
 
-export function PauseMenu({ state, resume, save, toggleView }: {
-  state: GameState; resume: () => void; save: () => boolean; toggleView: () => void;
+export function PauseMenu({ state, resume, save, toggleView, studio }: {
+  state: GameState; resume: () => void; save: () => boolean; toggleView: () => void; studio: () => void;
 }) {
   const [saved, setSaved] = useState<boolean | null>(null);
   const classic = state.settings.perspective === false;
@@ -20,6 +20,9 @@ export function PauseMenu({ state, resume, save, toggleView }: {
         <div className="my-5 grid gap-2 text-sm font-bold">
           <button autoFocus onClick={resume} className="flex rounded-xl gap-2 p-3 items-center bg-[#19533f] text-white cursor-pointer">
             <Play size={18}/> Resume <kbd className="ml-auto text-xs font-normal">Esc</kbd>
+          </button>
+          <button onClick={studio} className="flex rounded-xl gap-2 p-3 items-center bg-[#e2ebdf] cursor-pointer">
+            <Shirt size={18}/> Character studio
           </button>
           <button onClick={() => setSaved(save())} className="flex rounded-xl gap-2 p-3 items-center bg-[#e2ebdf] cursor-pointer">
             {saved ? <Check size={18}/> : <Save size={18}/>}{saved ? 'Game saved' : 'Save game'}

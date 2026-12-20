@@ -49,6 +49,7 @@ import { OwnedVehicle, PaymentMethod, SceneMode, UsedCarListing } from './types/
 import { soundEngine } from './audio/soundEngine';
 
 export default function App() {
+  const [mirrorWardrobeMode, setMirrorWardrobeMode] = useState<null | 'mirror' | 'wardrobe' | 'studio'>(null);
   const [paused, setPaused] = useState(false);
   const {
     state,
@@ -67,7 +68,7 @@ export default function App() {
     startNewLife,
     teleportToBuilding,
     spawnVehicleNow,
-  } = useGameStore(paused);
+  } = useGameStore(paused || !!mirrorWardrobeMode);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<KettleTownEngine | null>(null);
@@ -75,7 +76,6 @@ export default function App() {
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [activePhoneApp, setActivePhoneApp] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
-  const [mirrorWardrobeMode, setMirrorWardrobeMode] = useState<null | 'mirror' | 'wardrobe'>(null);
   const [decoratingMode, setDecoratingMode] = useState(false);
   const [selectedFurnitureUid, setSelectedFurnitureUid] = useState<string | null>(null);
   const [xmasLightsEditorOpen, setXmasLightsEditorOpen] = useState(false);
@@ -194,11 +194,11 @@ export default function App() {
   }, [updateState]);
 
   useEffect(() => {
-    engineRef.current?.pause(paused);
+    engineRef.current?.pause(paused || !!mirrorWardrobeMode || state.phase === 'creator');
     clearInput();
     window.addEventListener('blur', clearInput);
     return () => window.removeEventListener('blur', clearInput);
-  }, [paused, clearInput]);
+  }, [paused, clearInput, mirrorWardrobeMode, state.phase]);
 
   // Sync React state & selected furniture highlight into Three.js engine
   useEffect(() => {
@@ -1086,7 +1086,7 @@ export default function App() {
             lp.x = nx;
             lp.z = nz;
             lp.heading = heading;
-            engineRef.current?.setLivePlayerTransform(nx, nz, heading, 0, true);
+            engineRef.current?.setLivePlayerTransform(nx, nz, heading, 0, true, running);
 
             const stepDist = Math.hypot(nx - prevX, nz - prevZ);
             distAccumRef.current.walk += stepDist;
@@ -2617,7 +2617,8 @@ export default function App() {
           onBack={() => setMirrorWardrobeMode(null)}
           onConfirm={(cfg) => {
             updateState((p) => ({ ...p, character: cfg }));
-            pushToast('Looking sharp!', 'green', '✨');
+            if (saveNow({...stateRef.current, character:cfg})) pushToast('Look saved!', 'green', '✨');
+            else pushToast('Look applied. Browser storage is full or unavailable.', 'red');
             setMirrorWardrobeMode(null);
           }}
         />
@@ -2627,7 +2628,8 @@ export default function App() {
       {state.phase === 'playing' && (
         <>
           {paused && <PauseMenu state={state} resume={() => setPaused(false)}
-            save={() => saveNow()} toggleView={toggleView}/>}
+            save={() => saveNow()} toggleView={toggleView}
+            studio={() => {setPaused(false); setMirrorWardrobeMode('studio');}}/>}
           <GameHUD
             onPause={() => setPaused(true)}
             onMap={openMap}
