@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { CharacterConfig } from '../../types/game';
-import { batch, packResident, disposeCharacter, group, material } from './shapes';
+import { mesh,oval,box,batch, packResident, disposeCharacter, group, material } from './shapes';
 import { face } from './face';
 import { hair } from './hair';
 import { headwear } from './accessories';
@@ -35,6 +35,32 @@ export class Avatar extends T.Group {
   private phase = 0;
   private pace = 0;
   private heading?: number;
+  private prop?: T.Group;
+  private drinking=false;
+  perform(gesture:{action:'drink'|'eat'|'feed';started:number}|undefined,now:number){
+    if(this.prop)this.prop.visible=false;
+    if(!gesture)return;
+    const t=(now-gesture.started)*.001,feed=gesture.action==='feed',drink=gesture.action==='drink';
+    if(t<0||t>(feed?2.4:2.85))return;
+    const phase=feed?t%.8:t%1.425;
+    const f=Math.sin(Math.PI*phase/(feed?.8:1.425));
+    const {arm,elbow}=this.joints[1];
+    this.head.rotation.x+=f*(drink?-.13:.16);
+    arm.rotation.z-=f*(feed?.22:.49);
+    arm.rotation.x-=f*(feed?1.38:.67);
+    elbow.rotation.x-=f*(feed?.61:2.18);
+    if(!this.prop){
+      this.prop=group(elbow,0,-.35,0);
+      const cup=material('#598c7b'),bread=material('#e4ab5e');
+      mesh(this.prop,new T.CylinderGeometry(.068,.052,.156,12),cup,0,0,.038);
+      box(this.prop,bread,0,-.02,.05,.147,.076,.118,.022);
+      oval(this.prop,material('#854325'),0,-.02,.05,.08,.016,.064);
+    }
+    this.prop.visible=!feed||phase<.59;
+    this.prop.scale.setScalar(feed?.38:1);
+    this.prop.children.forEach((part,i)=>part.visible=drink?i===0:i!==0);
+    this.prop.rotation.x=-(arm.rotation.x+elbow.rotation.x)+f*(drink?-.66:.23);
+  }
   // The town camera can use fewer samples along the same curves and surfaces.
   constructor(c: CharacterConfig, distant = false, crowd = false) {
     super();

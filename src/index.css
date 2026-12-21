@@ -139,3 +139,72 @@
 @media (max-height: 510px) {
   .town-toasts > div:nth-child(n+2) { display: none; }
 }
+
+.vital-card.town-status{background:#fffaf0;color:#153c34;box-shadow:0 4px 20px #0d312c33;overflow:hidden;border:1px solid #fffbecd9;border-radius:18px;width:clamp(176px,24vw,245px);padding:0;flex-shrink:0;font-variant-numeric:tabular-nums}
+.vital-top{display:flex;align-items:center;padding:6px 12px;background:#123e34;color:#fff9e6;gap:7px;line-height:1.15}
+.vital-top svg,.vital-top b{color:#ffdd92}
+.vital-top strong{font-size:19px;letter-spacing:-.6px;white-space:nowrap}
+.vital-top span,.vital-top b{font-size:11px;font-weight:650;white-space:nowrap}
+.vital-top span{opacity:.8}
+.vital-top b{margin-left:auto;max-width:34%;overflow:hidden;text-overflow:ellipsis}
+.vital-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;text-align:center;padding:6px 12px 5px;line-height:1}
+.vital-grid span{display:flex;gap:3px;justify-content:center;align-items:center;font-weight:800;font-size:12px}
+.vital-grid em,.vital-grid i{height:4px;display:block;border-radius:9px;background:#e6e2d6;margin:4px 0}
+.vital-grid i{background:currentColor;transition:width .3s}
+.vital-grid small{color:#46594d;font-size:10px;font-weight:650}
+.vital-card p{padding:0 9px 5px}
+@media(max-width:640px),(max-height:480px){
+.vital-top{padding:5px 7px;gap:4px}
+.vital-top strong{font-size:15px}
+.vital-grid{gap:5px;padding:5px 7px}
+.vital-grid span{font-size:11px}
+.vital-grid small{font-size:9px}
+.vital-top span,.vital-top b{font-size:10px}
+}
+
+/* Keep the action targets clear of steering, pedals and the gear selector. */
+.vehicle-action-dock {
+  bottom: max(21px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+  width: min(33vw, 244px);
+}
+.vehicle-action-dock > button {
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  min-height: 38px;
+  border-width: 1px;
+  border-color: #f8efda77;
+  font-size: 12px;
+  box-shadow: 0 3px 12px #0c241f38;
+}
+.vehicle-action-dock > button:last-child {
+  background: #164b3f;
+  border-color: #f9d687;
+  min-height: 46px;
+  color: #fff6d9;
+  font-size: 14px;
+}
+.vehicle-action-dock > button:not(:last-child) {
+  background: #352021e6;
+  color: #ffded4;
+}
+@media(max-width: 670px) {
+  .vehicle-action-dock {
+    width: min(64vw, 235px);
+    bottom: 202px;
+  }
+}
+@media(max-width: 670px) and (orientation: landscape) {
+  .vehicle-action-dock {
+    bottom: 8px;
+    width: 30vw;
+  }
+  .vehicle-action-dock > button, .vehicle-action-dock > button:last-child {
+    padding: 5px;
+    font-size: 11px;
+    min-height: 34px;
+  }
+}

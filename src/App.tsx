@@ -1,3 +1,7 @@
+import {carLot} from './data/kindlewickSystems';
+import {parcels,atStop,visitStop,shiftPay,rate,nearCourierStop} from './state/work';
+import {feedDucks} from './engine/rooms';
+import {depleted,exertion} from './state/dailyLife';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KettleTownEngine,
@@ -124,6 +128,7 @@ export default function App() {
   const distAccumRef = useRef({ walk: 0, drive: 0 });
   const exitBuildingIdRef = useRef<string>('home_13');
   const exitToSaundersbyRef = useRef(false);
+  const cancelRouteUntil = useRef(0);
 
   const boardActiveCab = useCallback(() => {
     const cab = stateRef.current.activeTaxi;
@@ -205,7 +210,7 @@ export default function App() {
     const lp = livePlayerRef.current;
     const sceneChanged = lp.scene !== state.scene || lp.floor !== state.currentFloor || lp.viewingId !== (state.viewingPropertyId ?? null);
     const jumped = Math.hypot(state.playerPos.x - lp.x, state.playerPos.z - lp.z) > 3.2;
-    if (sceneChanged || jumped || !isMovingRef.current) {
+    if (state.seatedAt||sceneChanged || jumped || !isMovingRef.current) {
       lp.x = state.playerPos.x;
       lp.z = state.playerPos.z;
       lp.heading = state.playerPos.heading;
@@ -366,7 +371,7 @@ export default function App() {
           from,
           to,
           progress: 0,
-          viewMode: 'outside',
+          viewMode: 'inside',
         },
       }));
       pushToast(
@@ -420,6 +425,8 @@ export default function App() {
   // Start driving shift (Swift Parcels or Bus Garage)
   const handleStartDrivingShift = useCallback(
     (jobId: 'swift_parcels' | 'kettleby_buses') => {
+      const s=stateRef.current;
+      if(s.activeTaxi||s.activeShift||s.activeScranGig||depleted(s)){pushToast('Finish your current trip, eat and rest before taking another route.','red');return}
       const isBus = jobId === 'kettleby_buses';
       const stops = isBus
         ? [
@@ -429,20 +436,16 @@ export default function App() {
             { name: 'Church Lane', x: -12, z: -26, done: false },
             { name: 'Victoria Park', x: -14, z: 28, done: false },
           ]
-        : [
-            { name: 'Maureen (No. 11)', x: -28, z: 6, done: false },
-            { name: 'The Red Lion', x: -20, z: -2, done: false },
-            { name: 'Bev (Station Rd)', x: 26, z: -14, done: false },
-            { name: 'Bobbins (Mill Rd)', x: 42, z: 27, done: false },
-            { name: 'Mrs Patel (Mill Rd)', x: -34, z: 29, done: false },
-          ];
+        : parcels(s);
+      driveRef.current.speed=0;
       driveRef.current.gear = 'D';
       setDriveGear('D');
       updateState((prev) => ({
         ...prev,
         scene: 'outdoors',
         vehicleMode: isBus ? 'bus' : 'van',
-        playerPos: { x: isBus ? 30 : 34, z: isBus ? 34 : -2, heading: -Math.PI / 2 },
+        activeVehicleId:null,seatedAt:null,gpsTargetId:isBus?null:'swift_parcels',
+        playerPos: { x: isBus ? 28 : 37, z: isBus ? 34 : -1.7, heading: isBus?0:Math.PI/2 },
         activeShift: {
           jobId,
           title: isBus ? 'Route 12 Double-Decker' : 'Swift Parcels Van',
@@ -450,7 +453,7 @@ export default function App() {
           progress: 0,
           target: stops.length,
           rideScore: 100,
-          earningsBase: isBus ? 44 : 37.5,
+          earningsBase: isBus ? 49 : 44,
           bonus: 10,
           stops,
         },
@@ -459,7 +462,7 @@ export default function App() {
         setActiveModal({ type: 'steering_picker' });
       }
       pushToast(
-        isBus ? 'Boarded Route 12! Drive to each stop around Kindlewick.' : 'Loaded Swift van! Follow the stops to deliver parcels.',
+        isBus ? 'Boarded Route 12! Drive to each stop around Kindlewick.' : 'Take the van to the Swift loading bay. Stop beside the gold marker.',
         'green',
         isBus ? '🚌' : '🚐'
       );
@@ -498,11 +501,12 @@ export default function App() {
     const s = stateRef.current;
     if (s.scene === 'train_cab' && s.trainCab.active) {
       const score = s.sandbox.always5Star ? 100 : Math.round(s.trainCab.rideScore);
-      const pay = Math.round(45 + s.trainCab.stopsCompleted * 7 + (score / 100) * 18);
+      const stops = s.trainCab.stopsCompleted;
+      const pay = Math.round((stops * 9 + Math.min(1,stops / 5) * score * .22)*rate(s,'coastway_rail'));
       adjustMoney(pay, `Coastway Rail turn (${score}★)`);
       updateState((prev) => {
         const jp = prev.jobs.coastway_rail;
-        const shiftsDone = jp.shiftsDone + 1;
+        const shiftsDone = jp.shiftsDone + (stops >= 5 ? 1 : 0);
         return {
           ...prev,
           scene: 'outdoors',
@@ -516,13 +520,14 @@ export default function App() {
         };
       });
       pushToast(`Signed off with Sandra! Earned ${formatGBP(pay)} (Ride Score ${score}).`, 'green', '🚆');
-      if (score >= 92) triggerGoal('top_marks');
+      if (score >= 92 && stops >= 5) triggerGoal('top_marks');
       return;
     }
 
     if (s.activeShift) {
       const sh = s.activeShift;
-      const pay = sh.earningsBase + sh.bonus;
+      if(!s.settings.sandboxEnabled)return;
+      const pay = shiftPay(s,sh);
       adjustMoney(pay, `Shift pay: ${sh.title}`);
       updateState((prev) => {
         const jp = prev.jobs[sh.jobId];
@@ -1004,11 +1009,8 @@ export default function App() {
           if (mag > 0.08 && s.activeTaxi?.phase !== 'in_ride') {
             // Stand up automatically if player starts walking while seated!
             if (s.seatedAt) {
-              if (s.seatedAt.id.startsWith('park_bench') || s.seatedAt.id === 'home_toilet') {
-                const sh = s.seatedAt.heading || 0;
-                lp.x = s.seatedAt.x + Math.sin(sh) * 0.85;
-                lp.z = s.seatedAt.z + Math.cos(sh) * 0.85;
-              }
+              const exit=s.seatedAt.returnPos;
+              if(exit){lp.x=exit.x;lp.z=exit.z}
               updateState((prev) => ({ ...prev, seatedAt: null }));
             }
             const joySprint = Math.hypot(joyRef.current.x, joyRef.current.y) >= 0.82;
@@ -1027,8 +1029,8 @@ export default function App() {
             const wz = rightZ * ix - fwdZ * iy;
             const heading = Math.atan2(wx, wz);
 
-            const running = !!(k['ShiftLeft'] || k['ShiftRight']) || joySprint;
-            const baseSpd = s.vehicleMode === 'bike' ? 12.5 : running ? 9.6 : 6.2;
+            const running = !depleted(s) && (!!(k['ShiftLeft'] || k['ShiftRight']) || joySprint);
+            const baseSpd = s.vehicleMode === 'bike' ? 12.5 : running ? 9.6 : depleted(s)?4.4:6.2;
             const spd = baseSpd * speedMult;
 
             const prevX = lp.x;
@@ -1083,6 +1085,10 @@ export default function App() {
               nz = intCol.z;
             }
 
+            if(!decoratingMode&&s.scene!=='outdoors'&&s.scene!=='saundersby'&&engineRef.current){
+              const slide=engineRef.current.slideFurniture(nx,nz);
+              nx=slide.x;nz=slide.z;
+            }
             lp.x = nx;
             lp.z = nz;
             lp.heading = heading;
@@ -1112,6 +1118,7 @@ export default function App() {
                 playerPos: { x: lp.x, z: lp.z, heading: lp.heading },
                 bikePos: prev.vehicleMode === 'bike' ? { x: lp.x, z: lp.z } : prev.bikePos,
                 distanceWalkedM: prev.distanceWalkedM + flushWalk,
+                ...exertion(prev,flushWalk,running),
               }));
             }
           } else {
@@ -1254,7 +1261,6 @@ export default function App() {
             updateState((prev) => ({
               ...prev,
               seatedAt: nearBeachSeat,
-              energy: Math.min(100, prev.energy + 10),
               stress: Math.max(0, prev.stress - 10),
               playerPos: { x: nearBeachSeat.x, z: nearBeachSeat.z, heading: nearBeachSeat.heading },
             }));
@@ -1342,6 +1348,12 @@ export default function App() {
         if (state.currentFloor === 0 && pz > layout.maxZ - 1.8 && Math.abs(px) < 2.2) {
           return { label: 'Step outside', onTrigger: stepOutside };
         }
+
+        const floorBeds=state.furniturePlaced.filter(f=>f.zone==='home'&&/(^|_)bed$/.test(f.itemId));
+        const starterX=layout.tier==='studio'?-3.1:-3.8,starterZ=layout.tier==='studio'?-2.2:-2.6;
+        if(floorBeds.some(f=>(f.floor??0)===state.currentFloor&&Math.hypot(f.x-px,f.z-pz)<2.17)||
+          (!floorBeds.length&&state.currentFloor===0&&Math.hypot(px-starterX,pz-starterZ)<2.18))
+          return {label:'Go to bed',onTrigger:()=>setActiveModal({type:'home_bed'})};
 
         // Functional Home Washroom: Working Hot Shower + Working Commode (sit properly on toilet & boost hygiene!)
         const bathRoom = layout.rooms.find(
@@ -1486,10 +1498,6 @@ export default function App() {
           };
         }
 
-        // Bed (upstairs master bedroom OR downstairs in 1-storey properties)
-        if ((state.currentFloor === 1 && px < -1.5) || (layout.storeys === 1 && px < -1.2 && pz < -0.5)) {
-          return { label: 'Go to bed', onTrigger: () => setActiveModal({ type: 'home_bed' }) };
-        }
         // Kitchen fridge & hob (ground floor)
         if (state.currentFloor === 0 && px > 0.6 && pz < 1.2) {
           return { label: 'Fridge & hob', onTrigger: () => setActiveModal({ type: 'home_fridge' }) };
@@ -1545,38 +1553,23 @@ export default function App() {
       state.vehicleMode === 'moped' ||
       state.vehicleMode === 'motorcycle';
     if (isVeh) {
-      // Check active driving shift stops first
-      if (state.activeShift?.stops) {
-        const nearStopIdx = state.activeShift.stops.findIndex(
-          (st) => !st.done && Math.hypot(st.x - px, st.z - pz) < 9.5
-        );
-        if (nearStopIdx >= 0) {
-          const st = state.activeShift.stops[nearStopIdx];
-          return {
-            label: state.vehicleMode === 'bus' ? `Stop: ${st.name}` : `Deliver: ${st.name}`,
-            onTrigger: () => {
-              soundEngine.playCashRegister();
-              const nextProg = state.activeShift!.progress + 1;
-              if (nextProg >= state.activeShift!.target) {
-                finishActiveShift();
-              } else {
-                updateState((prev) =>
-                  prev.activeShift
-                    ? {
-                        ...prev,
-                        activeShift: {
-                          ...prev.activeShift,
-                          progress: nextProg,
-                          stops: prev.activeShift.stops?.map((x, idx) => (idx === nearStopIdx ? { ...x, done: true } : x)),
-                        },
-                      }
-                    : prev
-                );
-                pushToast(`Completed ${st.name} (${nextProg}/${state.activeShift!.target})!`, 'green', '✅');
-              }
-            },
-          };
+      const sh=state.activeShift;
+      if(sh?.stops){
+        const stop=atStop(state);
+        if(stop){
+          const final=sh.progress+1>=sh.target;
+          return {label:driveSpeedMph>4?'Brake to stop':stop.action==='pickup'?stop.name:state.vehicleMode==='bus'?'Stop · '+stop.name:'Drop · '+stop.name,
+            onTrigger:()=>{
+              if(Math.abs(driveRef.current.speed)>2.1){pushToast('Stop at the gold marker first.','charcoal');return}
+              driveRef.current.speed=0;setDriveSpeedMph(0);isMovingRef.current=false;
+              updateState(p=>visitStop(p,sh.progress));
+              if(final){soundEngine.playCashRegister();pushToast('Route complete · '+formatGBP(shiftPay(state,sh))+' earned','green','💷')}
+              else pushToast(stop.name+' complete. Follow the next marker.','green','✓')
+            }}
         }
+        const next=sh.stops.find(t=>!t.done);
+        if(next)return {label:next.building?'Show route · '+next.name:next.name+' · '+Math.round(Math.hypot(px-next.x,pz-next.z)*3.8)+' m',
+          onTrigger:()=>{if(next.building)updateState(p=>({...p,gpsTargetId:next.building!}));pushToast('Drive to the gold marker and brake to a stop.','charcoal')}};
       }
 
       const activeVeh = state.activeVehicleId ? state.ownedVehicles.find((v) => v.id === state.activeVehicleId) : null;
@@ -1781,19 +1774,8 @@ export default function App() {
         },
       };
     }
-    if (Math.hypot(px - -19.2, pz - 18.6) < 6.2) {
-      return {
-        label: 'Feed Ducks at Victoria Pond',
-        onTrigger: () => {
-          soundEngine.playClick();
-          updateState((prev) => ({
-            ...prev,
-            happiness: Math.min(100, prev.happiness + 10),
-            stress: Math.max(0, prev.stress - 12),
-          }));
-          pushToast('Tossed breadcrumbs to the Victoria Park ducks (+10 Happiness, -12 Stress).', 'green', '🦆');
-        },
-      };
+    if (!state.seatedAt&&state.vehicleMode==='foot'&&Math.hypot(px+19.2,pz-18.8)<5.8) {
+      return {label:'Sit & feed the ducks',onTrigger:()=>{soundEngine.playClick();updateState(feedDucks)}};
     }
     if ((state.season === 'Winter' || state.weather === 'Snowy') && Math.hypot(px - -10.2, pz - 19.8) < 4.8) {
       return {
@@ -1809,21 +1791,6 @@ export default function App() {
         },
       };
     }
-    if (Math.hypot(px - -10.8, pz - 12.7) < 3.6) {
-      return {
-        label: 'Rest on Victoria Park Bench',
-        onTrigger: () => {
-          soundEngine.playClick();
-          updateState((prev) => ({
-            ...prev,
-            energy: Math.min(100, prev.energy + 14),
-            stress: Math.max(0, prev.stress - 14),
-          }));
-          pushToast('Took a quiet breather on the park bench (+14 Energy, -14 Stress).', 'green', '🌿');
-        },
-      };
-    }
-
     // === OUTDOORS: 4 VICTORIA PARK INTERACTIVE MARKET STALLS ===
     const nearParkStall = PARK_MARKET_STALLS.find((st) => Math.hypot(px - st.x, pz - (st.z + 1.2)) < 2.9);
     if (nearParkStall) {
@@ -1834,21 +1801,14 @@ export default function App() {
     }
 
     // === OUTDOORS: TULLY'S USED CAR LOT INSPECTION ===
-    if (Math.hypot(px - -82.5, pz - 0.5) < 9.5) {
-      const slotCoords: [number, number][] = [
-        [2.6, -3.8],
-        [2.6, 0.0],
-        [2.6, 3.8],
-        [-2.4, 3.8],
-        [-2.4, 0.4],
-        [-0.2, -3.8],
-      ];
+    if (Math.hypot(px-carLot.x, pz-carLot.z) < 9.5) {
+      const slotCoords=carLot.slots;
       const unsold = (state.usedCarLot || []).filter((c) => !c.sold);
       let bestCar: UsedCarListing | null = null;
       let bestDist = 4.6;
       for (const c of unsold) {
         const sc = slotCoords[c.slotIndex % slotCoords.length];
-        const d = Math.hypot(px - (-82.5 + sc[0]), pz - (0.5 + sc[1]));
+        const d = Math.hypot(px - (carLot.x + sc[0]), pz - (carLot.z + sc[1]));
         if (d < bestDist) {
           bestDist = d;
           bestCar = c;
@@ -2114,6 +2074,11 @@ export default function App() {
       if (closestB.id === 'tullys_motors') return { label: "Tully's Motors", onTrigger: () => enterInterior('tullys', 'tullys_motors', 3.6) };
       if (closestB.id === 'pennyfields') return { label: 'Pennyfields', onTrigger: () => enterInterior('pennyfields', 'pennyfields', 3.6) };
       if (closestB.id === 'hutch_hay') return { label: 'Hutch & Hay', onTrigger: () => enterInterior('hutch_hay', 'hutch_hay', 2.8) };
+      if(closestB.id.startsWith('quay_')){
+        const scene=closestB.id==='quay_roasters'?'cafe_rosa':closestB.id==='quay_market'?'pennyfields':closestB.id==='quay_kitchen'?'tandoori':'red_lion';
+        const shop=closestB;
+        return {label:shop.name,onTrigger:()=>enterInterior(scene,shop.id,3.65)};
+      }
       if (closestB.id === 'swift_parcels') return { label: 'Swift Parcels Depot', onTrigger: () => setActiveModal({ type: 'swift_parcels' }) };
       if (closestB.id === 'bus_garage') return { label: 'Kindlewick Bus Garage', onTrigger: () => setActiveModal({ type: 'bus_garage' }) };
       if (closestB.id === 'grand_mall') return { label: 'Kindlewick Grand Mall', onTrigger: () => setActiveModal({ type: 'grand_mall' }) };
@@ -2167,31 +2132,8 @@ export default function App() {
       };
     }
 
-    // === PHYSICAL SEATING ON PARK & STATION BENCHES (Primary button works instantly!) ===
-    if (state.vehicleMode === 'foot' && !state.seatedAt) {
-      const nearBench = getNearestSeat(px, pz, 'outdoors', state);
-      if (nearBench) {
-        return {
-          label: `🪑 Sit on ${nearBench.label}`,
-          onTrigger: () => {
-            soundEngine.playClick();
-            livePlayerRef.current.x = nearBench.x;
-            livePlayerRef.current.z = nearBench.z;
-            livePlayerRef.current.heading = nearBench.heading;
-            updateState((prev) => ({
-              ...prev,
-              seatedAt: nearBench,
-              energy: Math.min(100, prev.energy + 10),
-              stress: Math.max(0, prev.stress - 10),
-              playerPos: { x: nearBench.x, z: nearBench.z, heading: nearBench.heading },
-            }));
-          },
-        };
-      }
-    }
-
     return null;
-  }, [adjustMoney, boardActiveCab, enterInterior, finishActiveShift, pushToast, startScenicTrainJourney, state, stepOutside, updateState]);
+  }, [driveSpeedMph,adjustMoney, boardActiveCab, enterInterior, finishActiveShift, pushToast, startScenicTrainJourney, state, stepOutside, updateState]);
 
   // Compute optional secondary action pill (e.g., Put Christmas Lights Up, Build a Snowman, Scenic Train to Saundersby, Sit Down, Stairs)
   const secondaryAction: ContextAction | null = useMemo(() => {
@@ -2199,6 +2141,25 @@ export default function App() {
     const px = state.playerPos.x;
     const pz = state.playerPos.z;
 
+    if(state.activeShift&&state.scene==='outdoors'&&state.vehicleMode!=='foot'&&driveSpeedMph===0&&!atStop(state)){
+      return {label:'End route without pay',onTrigger:()=>{
+        if(performance.now()>cancelRouteUntil.current){
+          cancelRouteUntil.current=performance.now()+3500;
+          pushToast('Tap End route again to give up this job and its pay.','charcoal');
+          return;
+        }
+        cancelRouteUntil.current=0;
+        driveRef.current.speed=0;
+        updateState(p=>({...p,activeShift:null,vehicleMode:'foot',activeVehicleId:null,gpsTargetId:null}));
+      }}
+    }
+    if(state.vehicleMode==='foot'&&!state.seatedAt&&state.scene!=='saundersby'){
+      const seat=getNearestSeat(px,pz,state.scene,state);
+      if(seat)return {label:'Sit on '+seat.label,onTrigger:()=>{
+        soundEngine.playClick();
+        updateState(p=>({...p,seatedAt:seat,playerPos:{x:seat.x,z:seat.z,heading:seat.heading}}));
+      }};
+    }
     if (state.scene === 'home') {
       const propId = state.viewingPropertyId || state.currentHomeId;
       const layout = buildInteriorLayout('home', propId, state.currentFloor ?? 0);
@@ -2294,28 +2255,6 @@ export default function App() {
         };
       }
 
-      // Physical seating on home sofas/chairs!
-      if (!state.seatedAt) {
-        const nearHomeSeat = getNearestSeat(px, pz, 'home', state);
-        if (nearHomeSeat) {
-          return {
-            label: `🪑 Sit on ${nearHomeSeat.label}`,
-            onTrigger: () => {
-              soundEngine.playClick();
-              livePlayerRef.current.x = nearHomeSeat.x;
-              livePlayerRef.current.z = nearHomeSeat.z;
-              livePlayerRef.current.heading = nearHomeSeat.heading;
-              updateState((prev) => ({
-                ...prev,
-                seatedAt: nearHomeSeat,
-                energy: Math.min(100, prev.energy + 8),
-                stress: Math.max(0, prev.stress - 8),
-                playerPos: { x: nearHomeSeat.x, z: nearHomeSeat.z, heading: nearHomeSeat.heading },
-              }));
-            },
-          };
-        }
-      }
       return null;
     }
 
@@ -2352,29 +2291,6 @@ export default function App() {
     }
 
     if (state.scene === 'outdoors' && state.vehicleMode === 'foot') {
-      // 0. Physical Seating on Park & Station Benches (always prioritized so Winter snowmen never hide benches!)
-      if (!state.seatedAt) {
-        const nearSeat = getNearestSeat(px, pz, 'outdoors', state);
-        if (nearSeat) {
-          return {
-            label: `🪑 Sit on ${nearSeat.label}`,
-            onTrigger: () => {
-              soundEngine.playClick();
-              livePlayerRef.current.x = nearSeat.x;
-              livePlayerRef.current.z = nearSeat.z;
-              livePlayerRef.current.heading = nearSeat.heading;
-              updateState((prev) => ({
-                ...prev,
-                seatedAt: nearSeat,
-                energy: Math.min(100, prev.energy + 10),
-                stress: Math.max(0, prev.stress - 10),
-                playerPos: { x: nearSeat.x, z: nearSeat.z, heading: nearSeat.heading },
-              }));
-            },
-          };
-        }
-      }
-
       // 1. Scenic Coastway Train to Saundersby (accessible from Kindlewick Station & Platforms 1–3!)
       if (px >= 20 && px <= 56 && pz >= -65 && pz <= -36) {
         return {
@@ -2455,7 +2371,7 @@ export default function App() {
     }
 
     return null;
-  }, [adjustMoney, decoratingMode, handleToggleFloor, pushToast, startScenicTrainJourney, state, updateState]);
+  }, [driveSpeedMph,adjustMoney, decoratingMode, handleToggleFloor, pushToast, startScenicTrainJourney, state, updateState]);
 
   // Keyboard controls follow the active overlay, including the map search box.
   useEffect(() => {
@@ -2643,14 +2559,9 @@ export default function App() {
               updateState((p) => {
                 const seat = p.seatedAt;
                 if (!seat) return { ...p, seatedAt: null };
-                const stepOutZ = seat.z + (seat.heading === Math.PI ? -0.9 : 0.9);
-                livePlayerRef.current.x = seat.x;
-                livePlayerRef.current.z = stepOutZ;
-                return {
-                  ...p,
-                  seatedAt: null,
-                  playerPos: { x: seat.x, z: stepOutZ, heading: seat.heading },
-                };
+                const exit=seat.returnPos??{x:seat.x+Math.sin(seat.heading)*1.1,z:seat.z+Math.cos(seat.heading)*1.1,heading:seat.heading};
+                Object.assign(livePlayerRef.current,exit);
+                return {...p,seatedAt:null,playerPos:exit};
               })
             }
             onToggleScenicTrainView={() =>
@@ -2910,6 +2821,7 @@ export default function App() {
               const gig = stateRef.current.activeScranGig;
               if (!gig) return;
               if (gig.phase === 'pickup') {
+                if(!nearCourierStop(stateRef.current)){pushToast('Drive to '+gig.restaurantName+' to collect the order.','charcoal');return}
                 soundEngine.playClick();
                 updateState((prev) =>
                   prev.activeScranGig
@@ -3062,6 +2974,8 @@ export default function App() {
               setActivePhoneApp(appId);
             }}
             onOpenMirrorOrWardrobe={(m) => setMirrorWardrobeMode(m)}
+            onScenicTrip={() => startScenicTrainJourney('saundersby')}
+            onSkipWorkHours={skipHours}
             onStartDrivingShift={handleStartDrivingShift}
             onEnterTrainCab={handleEnterTrainCab}
             onEnterCrewRoom={() => {

@@ -66,7 +66,7 @@ function loadSavedPos(): { x: number; y: number } {
   } catch {
     // ignore
   }
-  return { x: 12, y: 96 };
+  return { x: 12, y: 112 };
 }
 
 export const SandboxMenu: React.FC<SandboxMenuProps> = ({
@@ -90,7 +90,7 @@ export const SandboxMenu: React.FC<SandboxMenuProps> = ({
     startY: number;
     origX: number;
     origY: number;
-  }>({ active: false, moved: false, startX: 0, startY: 0, origX: 12, origY: 96 });
+  }>({ active: false, moved: false, startX: 0, startY: 0, origX: 12, origY: 112 });
 
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
@@ -398,7 +398,7 @@ export const SandboxMenu: React.FC<SandboxMenuProps> = ({
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => {
                   soundEngine.playClick();
-                  const def = { x: 12, y: 96 };
+                  const def = { x: 12, y: 112 };
                   setPos(def);
                   try {
                     localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(def));

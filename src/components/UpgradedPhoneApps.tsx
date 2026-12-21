@@ -1,3 +1,6 @@
+import {fare,startFare,shiftPay,nearCourierStop,rate,rank} from '../state/work';
+import {depleted} from '../state/dailyLife';
+import {groceryPacks,groceryOrder} from '../state/dailyLife';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BadgeCheck,
@@ -972,7 +975,9 @@ export const KettleCabsAppView: React.FC<UpgradedAppProps> = ({
 
   const hasOwnCar = state.ownedVehicles.some((v) => v.delivered && (v.category === 'car' || v.category === 'van'));
 
+  const offer=fare(state);
   const bookKettleCab = () => {
+    if(state.activeShift||state.activeScranGig||state.vehicleMode!=='foot'){pushToast('Finish your route and get out before booking a cab.','red');return}
     if (!previewBuilding || !previewQuote) return;
     if (state.scene !== 'outdoors') {
       pushToast('Step outside onto the street to book a Kettle Cab!', 'red', '🚕');
@@ -1138,40 +1143,20 @@ export const KettleCabsAppView: React.FC<UpgradedAppProps> = ({
             onClick={() => setSubTab('drive')}
             className={`py-2 rounded-xl cursor-pointer transition ${subTab === 'drive' ? 'bg-zinc-900 text-white shadow-sm' : 'text-stone-600'}`}
           >
-            {hasOwnCar ? 'Drive & Earn' : '🔒 Drive'}
+            Drive &amp; Earn
           </button>
         </div>
       )}
 
       {subTab === 'drive' && !cab ? (
         <div className="rounded-2xl bg-white border border-stone-200 p-4 space-y-3">
-          {!hasOwnCar ? (
-            <p className="text-xs text-stone-600 leading-relaxed">
-              🔒 You need a car of your own to drive for us. Tully&apos;s Motors sell them new and second-hand, out on the new road west.
-            </p>
-          ) : (
-            <>
-              <div className="text-sm font-black text-stone-900">Ready to accept Kindlewick fares?</div>
-              <p className="text-xs text-stone-600">Take passengers around town and earn £6.50–£18 per fare + tips!</p>
-              <button
-                onClick={() => {
-                  const dest = destinations[Math.floor(Math.random() * destinations.length)];
-                  updateState((prev) => ({
-                    ...prev,
-                    gpsTargetId: dest.id,
-                    cash: +(prev.cash + 11.5).toFixed(2),
-                    totalEarnedEver: prev.totalEarnedEver + 11.5,
-                    skills: { ...prev.skills, driving: Math.min(100, prev.skills.driving + 4) },
-                  }));
-                  pushToast(`Completed a quick Kindlewick Cabs fare (+£11.50)!`, 'green', '🚕');
-                  closePhone();
-                }}
-                className="w-full py-3 rounded-xl bg-zinc-900 text-amber-300 text-xs font-black cursor-pointer"
-              >
-                Accept Next Fare (+£11.50)
-              </button>
-            </>
-          )}
+          <b>Dispatch · {offer.title}</b>
+          <p className="text-xs">Collect {offer.title.split(' · ')[0]} at {TOWN_BUILDINGS.find(b=>b.id===offer.stops![0].building)?.name}. Stop at both gold markers to earn up to {formatGBP(shiftPay(state,offer))} including a smooth driving bonus.</p>
+          <p className="text-xs">Fleet car provided. Start on foot beside a road with a driving licence and PAN.</p>
+          <button className="w-full py-3 rounded-xl bg-zinc-900 text-amber-300 text-xs font-bold" onClick={()=>{
+            if(startFare(state,offer)===state){pushToast(depleted(state)?'Eat or rest before work.':'Finish other trips. Stand by a road with your licence and PAN.','red');return}
+            updateState(s=>startFare(s,offer));closePhone();pushToast('Fare accepted · follow the gold pickup marker.','green','🚕');
+          }}>Accept fare</button>
         </div>
       ) : cab ? (
         /* === ACTIVE CAB PHASES === */
@@ -1180,7 +1165,7 @@ export const KettleCabsAppView: React.FC<UpgradedAppProps> = ({
           <div className="space-y-3">
             {!hasOwnCar && (
               <div className="rounded-2xl bg-[#efeae0] px-3.5 py-2.5 text-[11px] text-stone-600 leading-snug">
-                🔒 You need a car of your own to drive for us. Tully&apos;s Motors sell them new and second-hand, out on the new road west.
+                Fleet cars available for licensed drivers under Drive &amp; Earn.
               </div>
             )}
             <div className="py-10 flex flex-col items-center justify-center text-center space-y-3">
@@ -1444,7 +1429,7 @@ export const KettleCabsAppView: React.FC<UpgradedAppProps> = ({
         <>
           {!hasOwnCar && (
             <div className="rounded-2xl bg-[#efeae0] px-3.5 py-2.5 text-[11px] text-stone-600 leading-snug">
-              🔒 You need a car of your own to drive for us. Tully&apos;s Motors sell them new and second-hand, out on the new road west.
+              Fleet cars available for licensed drivers under Drive &amp; Earn.
             </div>
           )}
 
@@ -1597,6 +1582,10 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
 
   const finalizeOrder = () => {
     if (basket.length === 0) return;
+    if (!state.hasKeys || state.activeScranOrder) {
+      pushToast(!state.hasKeys?'Collect your keys from Hopkins before ordering home delivery.':'Your rider is still on the way. Wait for this order first.','red');
+      return;
+    }
     if (hasAlcohol && !state.idWallet.aadhaar.issued && !state.idCardVerified18) {
       setShowIdModal(true);
       return;
@@ -1610,18 +1599,18 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
     const totalHunger = basket.reduce((s, x) => s + x.hunger, 0);
     const totalEnergy = basket.reduce((s, x) => s + x.energy, 0);
     const totalHappy = basket.reduce((s, x) => s + x.happiness, 0);
-    const riders = ['Callum (Moped)', 'Zara (E-Bike)', 'Danny (Pipit 125)', 'Priya (Scooter)'];
+    const riders = ['Callum', 'Zara', 'Danny', 'Priya'];
 
     updateState((prev) => ({
       ...prev,
       activeScranOrder: {
         id: `scr_${Date.now()}`,
         restaurantName: restLabel,
-        items: basket.map((b) => ({ name: b.name, qty: 1, price: b.price, isAlcohol: b.isAlcohol })),
+        items: basket.map((b) => ({ name: b.name, qty: 1, price: b.price, isAlcohol: b.isAlcohol,energy:b.energy,hunger:b.hunger,happiness:b.happiness })),
         total: finalPaid,
         paymentMethod: paidMethod,
         status: 'preparing',
-        etaMins: 10,
+        etaMins: 15,
         riderName: riders[Math.floor(Math.random() * riders.length)],
         hasAlcohol,
         idVerified: prev.idWallet.aadhaar.issued || prev.idCardVerified18,
@@ -1636,6 +1625,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
   };
 
   const acceptRiderGig = (g: typeof SCRAN_RIDER_GIGS[number]) => {
+    if(state.activeShift||state.activeTaxi||depleted(state)){pushToast('Finish your trip, eat and rest before taking a delivery.','red');return}
     if (!hasMoped) {
       pushToast("Buy the Pipit Sprint 125 moped at Tully's Motors to ride for Scran!", 'red', '🛵');
       return;
@@ -1713,7 +1703,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
         dropX: dropB ? dropB.doorX : 0,
         dropZ: dropB ? dropB.doorZ : 0,
         orderSummary: g.orderSummary,
-        basePay: g.pay,
+        basePay: +(g.pay * rate(state,'scran_rider')).toFixed(2),
         tipMax: g.tip,
         phase: 'pickup',
         remainingMins: g.mins,
@@ -1739,6 +1729,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
   const confirmPickupOrder = () => {
     const gig = state.activeScranGig;
     if (!gig || gig.phase !== 'pickup') return;
+    if (!nearCourierStop(state)){pushToast('Collect your order outside '+gig.restaurantName+'.','charcoal');return}
     soundEngine.playClick();
     updateState((prev) => ({
       ...prev,
@@ -1782,6 +1773,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
   const verifyOtpAndComplete = () => {
     const gig = state.activeScranGig;
     if (!gig || gig.phase !== 'deliver') return;
+    if(!nearCourierStop(state)){setOtpError('Move to the customer’s address before handing over the order.');return}
     const expected = gig.otpCode || '1234';
     if (otpInput.trim() !== expected) {
       setOtpError(`Incorrect OTP — tap "Call / Message ${gig.customerName}" or meet them outside to get the 4-digit code.`);
@@ -1802,6 +1794,13 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
       activeScranGig: null,
       gpsTargetId: null,
       scranRiderCompleted: (prev.scranRiderCompleted || 0) + 1,
+      jobs: {...prev.jobs,scran_rider:{
+        ...prev.jobs.scran_rider,id:'scran_rider',hired:true,
+        shiftsDone:(prev.jobs.scran_rider?.shiftsDone??0)+1,
+        workedTodayCount:(prev.jobs.scran_rider?.workedTodayCount??0)+1,
+        rankIndex:rank((prev.jobs.scran_rider?.shiftsDone??0)+1),
+        totalEarned:+((prev.jobs.scran_rider?.totalEarned??0)+earned).toFixed(2),
+      }},
       scranRiderRating: Math.min(5, +((prev.scranRiderRating || 4.8) + (integrity >= 85 ? 0.04 : -0.02)).toFixed(2)),
       energy: prev.sandbox.infiniteEnergy ? 100 : Math.max(0, prev.energy - 6),
       happiness: Math.min(100, prev.happiness + 5),
@@ -2036,7 +2035,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
                       onClick={confirmPickupOrder}
                       className="flex-1 py-2.5 rounded-xl bg-[#e0462e] hover:bg-[#c5301f] text-white text-xs font-black cursor-pointer"
                     >
-                      {distToGigTarget <= 12 ? 'Collect Hot Bag →' : `Quick Collect (${distToGigTarget}m) →`}
+                      {nearCourierStop(state) ? 'Collect hot bag' : `Go to pickup · ${distToGigTarget} m`}
                     </button>
                     <button
                       type="button"
@@ -2154,7 +2153,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-xs font-black text-emerald-700">£{(g.pay + g.tip).toFixed(2)}</div>
+                      <div className="text-xs font-black text-emerald-700">£{(g.pay * rate(state,'scran_rider') + g.tip).toFixed(2)}</div>
                       <div className="text-[9px] text-stone-400 font-bold">incl. £{g.tip.toFixed(2)} tip</div>
                     </div>
                   </div>
@@ -2186,6 +2185,19 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
             </div>
           </div>
 
+          <section className="rounded-2xl border border-emerald-900/15 p-3 bg-emerald-50 text-emerald-950 text-xs">
+            <b>Doorstep delivery · stored in your fridge</b>
+            <p className="mt-1">Open Fridge &amp; hob at home to eat each serving. Nutrition is applied when you eat.</p>
+            {!state.hasKeys && <p>Collect your keys at Hopkins first.</p>}
+            <details className="mt-2"><summary className="font-bold cursor-pointer">Pennyfields groceries · delivery included</summary>
+              {groceryPacks.map((pack,i)=><button key={pack.name} disabled={!!state.activeScranOrder||!state.hasKeys} className="disabled:opacity-50 text-left bg-white mt-2 p-2 rounded-xl w-full" onClick={()=>{
+                if(!adjustMoney(-pack.price,pack.name+' · grocery delivery'))return;
+                const order=groceryOrder(i);
+                updateState(p=>({...p,activeScranOrder:order}));
+                pushToast('Groceries ordered for '+state.currentHomeAddress,'green','🛵');
+              }}><b>{pack.name} · £{pack.price.toFixed(2)} cash</b><br/>{Object.entries(pack.items).map(([key,n])=>n+'× '+key).join(', ')}</button>)}
+            </details>
+          </section>
           {/* 18+ ID Card Verification Modal */}
           {showIdModal && (
             <div className="rounded-2xl bg-purple-950 text-white p-4 border-2 border-purple-400 space-y-3 shadow-lg">
@@ -2229,12 +2241,12 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
                 <span>{Math.max(1, Math.ceil(state.activeScranOrder.etaMins))} min</span>
               </div>
               <div className="text-xs font-bold mt-1 truncate">
-                {state.activeScranOrder.items.map((i) => i.name).join(', ')}
+                {state.activeScranOrder.status==='preparing'?'Packing your order':state.activeScranOrder.status==='arriving'?'At your doorstep':'On the scooter'} · {state.activeScranOrder.items.map((i) => i.name).join(', ')}
               </div>
               <div className="w-full h-1.5 bg-white/20 rounded-full mt-2 overflow-hidden">
                 <div
                   className="h-full bg-amber-400 transition-all"
-                  style={{ width: `${Math.min(100, Math.max(10, ((10 - state.activeScranOrder.etaMins) / 10) * 100))}%` }}
+                  style={{ width: `${Math.min(100, Math.max(10, ((15 - state.activeScranOrder.etaMins) / 15) * 100))}%` }}
                 />
               </div>
             </div>
@@ -2281,7 +2293,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
                 </div>
                 <div className="text-[11px] opacity-90">{activeRest.tagline}</div>
                 <div className="text-[10px] font-bold mt-1">
-                  ★ {activeRest.rating} ({activeRest.reviews}) · {activeRest.eta} · Delivery £{activeRest.deliveryFee.toFixed(2)}
+                  ★ {activeRest.rating} ({activeRest.reviews}) · 15 min · Delivery £{activeRest.deliveryFee.toFixed(2)}
                 </div>
               </div>
               <div className="space-y-2">
@@ -2296,7 +2308,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
                       </div>
                       <div className="text-[10px] text-stone-500 mt-0.5">{item.desc}</div>
                       <div className="text-[10px] font-bold text-emerald-700 mt-0.5">
-                        £{item.price.toFixed(2)} · +{item.hunger} Food · +{item.happiness} Happy
+                        £{item.price.toFixed(2)} · +{item.hunger} Food · +{item.energy} Energy · +{item.happiness} Mood
                       </div>
                     </div>
                     <button
@@ -2360,7 +2372,7 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
                           {r.is18Plus && <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[9px]">18+</span>}
                         </div>
                         <div className="text-[10px] text-stone-500">
-                          {r.category} · {r.eta} · £{r.deliveryFee.toFixed(2)} fee
+                          {r.category} · 15 min · £{r.deliveryFee.toFixed(2)} fee
                         </div>
                       </div>
                     </div>

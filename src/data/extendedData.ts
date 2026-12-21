@@ -223,7 +223,7 @@ export const PROPERTY_CATALOG: PropertyBlueprintDef[] = [
     bedrooms: 1,
     bathrooms: 1,
     sqFt: 420,
-    weeklyRent: 85,
+    weeklyRent: 72,
     deposit: 0,
     salePrice: 95000,
     hasGarden: false,
@@ -892,11 +892,11 @@ export const STORY_CHAPTERS: StoryChapterDef[] = [
     title: 'Chapter 2 · Finding Your Feet',
     subtitle: 'Friends, Sunday Roast & Neighbourhood Ties',
     characters: ['Mum', 'Gary', 'Mrs Patel', 'Stan', 'Bev'],
-    summary: 'Build friendships across Kindlewick, join Gary & Stan at The Red Lion Quiz Night, order a takeaway on Scran, and check in with Mum.',
+    summary: 'Build friendships across Kindlewick, join Gary & Stan at The Red Lion Quiz Night, order a takeaway on Scran and give the flat a personal touch with your first piece of furniture.',
     objectives: [
       { id: 'st_quiz', label: 'Play Wednesday Quiz Night or have a pint at The Red Lion', rewardCash: 50, rewardHappiness: 10 },
       { id: 'st_scran', label: 'Order your first meal (or 18+ wine) on Scran', rewardCash: 30, rewardHappiness: 8 },
-      { id: 'st_credit_card', label: 'Unlock your first Credit Card in the Bank app', rewardCash: 75, rewardHappiness: 10 },
+      { id: 'st_furnish', label: 'Place your first piece of furniture at home', rewardCash: 24, rewardHappiness: 10 },
     ],
   },
   {

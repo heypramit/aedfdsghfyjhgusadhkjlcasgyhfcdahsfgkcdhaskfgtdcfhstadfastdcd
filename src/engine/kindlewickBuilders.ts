@@ -1,6 +1,7 @@
+import {coastScenery, carriageTrim} from './coast';
 import * as THREE from 'three';
 import { UsedCarListing } from '../types/game';
-import { PARK_MARKET_STALLS, SAUNDERSBY_BUILDINGS } from '../data/kindlewickSystems';
+import { carLot, PARK_MARKET_STALLS, SAUNDERSBY_BUILDINGS } from '../data/kindlewickSystems';
 
 export interface ScenicTrainSceneRefs {
   root: THREE.Group;
@@ -227,7 +228,7 @@ export function buildPetrolStationForecourt(
 }
 
 /**
- * Rebuild Tully's Outdoor Used Car Lot physical cars cleanly on the roadside plot at x = -83.5, z = 14.2
+ * Rebuild Tully's Outdoor Used Car Lot physical cars cleanly on the roadside plot at Westbrook Avenue
  */
 export function populateUsedCarLotMesh(
   group: THREE.Group,
@@ -237,7 +238,7 @@ export function populateUsedCarLotMesh(
   while (group.children.length > 0) {
     group.remove(group.children[0]);
   }
-  group.position.set(-83.5, 0, 14.2);
+  group.position.set(carLot.x, 0, carLot.z);
 
   // Gravel forecourt & festive yellow bunting
   const gravel = new THREE.Mesh(
@@ -279,15 +280,13 @@ export function populateUsedCarLotMesh(
   sign.position.set(-2.95, 2.85, -3.2);
   group.add(cabin, sign);
 
-  // 6 angled display slots for unsold pre-owned cars
-  const slotCoords: [number, number][] = [
-    [2.6, -3.8],
-    [2.6, 0.0],
-    [2.6, 3.8],
-    [-2.4, 3.8],
-    [-2.4, 0.4],
-    [-0.2, -3.8],
-  ];
+  const slotCoords=carLot.slots;
+  const paint = new THREE.MeshStandardMaterial({color:'#efdfb9'});
+  for(const [x,z] of slotCoords){
+    const stripe=new THREE.Mesh(new THREE.BoxGeometry(.065,.015,4.82),paint);
+    stripe.position.set(x+1.47,.145,z);
+    group.add(stripe);
+  }
 
   listings.forEach((car) => {
     if (car.sold) return;
@@ -295,7 +294,7 @@ export function populateUsedCarLotMesh(
     if (!slot) return;
     const mesh = buildVeh(car.category === 'van' ? 'van' : 'car', car.colorHex, car.modelId);
     mesh.position.set(slot[0], 0.14, slot[1]);
-    mesh.rotation.y = Math.PI / 2 - 0.18;
+    mesh.rotation.y = slot[1]>0?Math.PI:0;
     group.add(mesh);
 
     // Windshield price tag
@@ -304,7 +303,8 @@ export function populateUsedCarLotMesh(
       new THREE.BoxGeometry(0.08, 0.34, 0.95),
       new THREE.MeshStandardMaterial({ map: tagTex, emissive: '#fef08a', emissiveIntensity: 0.25 })
     );
-    tag.position.set(slot[0] + 1.4, 1.65, slot[1]);
+    tag.rotation.y=Math.PI/2;
+    tag.position.set(slot[0], car.category==='van'?2.15:1.8, slot[1] - Math.sign(slot[1])*.93);
     group.add(tag);
   });
 }
@@ -578,14 +578,15 @@ export function buildScenicTrainCorridor(trainMesh: THREE.Group): ScenicTrainSce
 
   const scrollGroup = new THREE.Group();
   root.add(scrollGroup);
+  coastScenery(scrollGroup);
 
   // Continuous grassy hillside backdrop & railway trackbed
   const grass = new THREE.Mesh(
-    new THREE.PlaneGeometry(540, 140),
+    new THREE.PlaneGeometry(540, 114),
     new THREE.MeshStandardMaterial({ color: '#5c8c44', roughness: 0.92 })
   );
   grass.rotation.x = -Math.PI / 2;
-  grass.position.set(140, -0.02, -32);
+  grass.position.set(140, -0.02, -40);
   scrollGroup.add(grass);
 
   const ballast = new THREE.Mesh(
@@ -604,10 +605,10 @@ export function buildScenicTrainCorridor(trainMesh: THREE.Group): ScenicTrainSce
 
   // SECTION 1 (x = -40..115): SUNNY SANDY BEACH, COLOURFUL BEACH HUTS & ANIMATED OCEAN WAVES
   const sand = new THREE.Mesh(
-    new THREE.BoxGeometry(200, 0.18, 22),
+    new THREE.BoxGeometry(200, 0.18, 16),
     new THREE.MeshStandardMaterial({ color: '#e5d3a3', roughness: 0.92 })
   );
-  sand.position.set(40, -0.05, 16);
+  sand.position.set(40, -0.05, 13);
   scrollGroup.add(sand);
 
   const oceanMesh = new THREE.Mesh(
@@ -628,6 +629,7 @@ export function buildScenicTrainCorridor(trainMesh: THREE.Group): ScenicTrainSce
   const roofWhite = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.6 });
   for (let i = 0; i < 24; i++) {
     const hx = -20 + i * 5.2;
+    if(i%5===2) continue;
     const hut = new THREE.Mesh(
       new THREE.BoxGeometry(3.2, 2.5, 2.8),
       new THREE.MeshStandardMaterial({ color: hutPalette[i % hutPalette.length], roughness: 0.65 })
@@ -675,10 +677,14 @@ export function buildScenicTrainCorridor(trainMesh: THREE.Group): ScenicTrainSce
 
   // SECTION 3 (x = 235..295): DARK ROCK TUNNEL
   const rockMat = new THREE.MeshStandardMaterial({ color: '#3b3a36', roughness: 0.96, flatShading: true });
-  const tunnelPortal = new THREE.Mesh(new THREE.BoxGeometry(62, 8.5, 11.5), rockMat);
-  tunnelPortal.position.set(265, 4.2, 0);
+  const tunnelPortal = new THREE.Mesh(new THREE.BoxGeometry(62, 8.5, .5), rockMat);
+  tunnelPortal.position.set(265, 4.2, 4.4);
+  const farPortal=tunnelPortal.clone(); farPortal.position.z=-4.4;
+  const ceiling=new THREE.Mesh(new THREE.BoxGeometry(62,.6,9),rockMat);
+  ceiling.position.set(265,6.45,0);
+  scrollGroup.add(farPortal,ceiling);
   const tunnelHill = new THREE.Mesh(new THREE.ConeGeometry(34, 18, 8), new THREE.MeshStandardMaterial({ color: '#3f6e34', roughness: 0.92, flatShading: true }));
-  tunnelHill.position.set(265, 8.5, -5);
+  tunnelHill.position.set(265, 15.58, -5);
   scrollGroup.add(tunnelPortal, tunnelHill);
 
   // SECTION 4 (x = 325): ANIMATED STRIPED RAILWAY LEVEL CROSSING WITH WAITING CARS & NPCS
@@ -738,20 +744,21 @@ export function buildScenicTrainCorridor(trainMesh: THREE.Group): ScenicTrainSce
   const upperPanel = new THREE.Mesh(new THREE.BoxGeometry(11, 0.65, 0.16), wallCream);
   upperPanel.position.set(0, 3.15, 1.45);
   const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.2, 0.2), wallCream);
-  pillarL.position.set(-3.4, 1.85, 1.45);
+  pillarL.position.set(-2.15, 1.85, 1.45);
   const pillarR = pillarL.clone();
-  pillarR.position.x = 3.4;
+  pillarR.position.x = 2.15;
   const seatL = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.15, 1.25), seatTeal);
-  seatL.position.set(-2.1, 0.85, 0.6);
+  seatL.position.set(-1.1, 0.85, 0.6);
   const seatR = seatL.clone();
-  seatR.position.x = 2.1;
+  seatR.position.x = 1.1;
   const table = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 1.15), tableWood);
   table.position.set(0, 1.05, 0.75);
   const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.16, 10), new THREE.MeshStandardMaterial({ color: '#f8fafc' }));
   mug.position.set(0.25, 1.17, 0.7);
   const cabinLight = new THREE.PointLight('#fde68a', 6, 9);
   cabinLight.position.set(0, 2.8, -0.2);
-  interiorCabinGroup.add(lowerPanel, upperPanel, pillarL, pillarR, seatL, seatR, table, mug, cabinLight);
+  interiorCabinGroup.add(lowerPanel, upperPanel, pillarL, pillarR, seatL, seatR, table, cabinLight);
+  carriageTrim(interiorCabinGroup);
   root.add(interiorCabinGroup);
 
   return {

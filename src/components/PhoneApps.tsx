@@ -1,3 +1,4 @@
+import {fullTime,rate} from '../state/work';
 import React, { useState } from 'react';
 import {
   Calendar,
@@ -850,193 +851,6 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
   }
 
   // =========================================================================
-  // 5. SCRAN APP (Order takeaway + Ride for us)
-  // =========================================================================
-  if (appId === 'scran') {
-    const hasMoped = state.ownedVehicles.some((v) => v.category === 'moped' && v.delivered);
-    return (
-      <div className="p-4 space-y-3 text-sm">
-        <div className="bg-[#ea580c] text-white rounded-2xl p-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-white/80">Scran · Kindlewick Delivery</p>
-          <p className="text-lg font-extrabold mt-0.5">Hot food to your door</p>
-        </div>
-        {[
-          { name: 'The Golden Plaice · Cod & Chips', price: 9.5, food: 75 },
-          { name: 'Kindlewick Tandoori · Tikka Box', price: 13.5, food: 95 },
-          { name: 'Café Rosa · Breakfast Bap & Tea', price: 6.5, food: 55 },
-        ].map((m) => (
-          <button
-            key={m.name}
-            onClick={() => {
-              if (!adjustMoney(-m.price, `Scran: ${m.name}`)) return;
-              updateState((prev) => ({ ...prev, hunger: Math.min(100, prev.hunger + m.food), energy: Math.min(100, prev.energy + 18) }));
-              pushToast(`Scran rider delivered ${m.name}!`, 'green', '🛵');
-            }}
-            className="w-full p-3.5 rounded-2xl bg-white border border-[#d6cfc0] flex justify-between items-center text-left cursor-pointer"
-          >
-            <span className="font-bold text-xs text-[#1a1f24]">{m.name}</span>
-            <span className="font-extrabold text-xs text-[#22543d]">{formatGBP(m.price)}</span>
-          </button>
-        ))}
-
-        <div className="bg-white rounded-2xl p-4 border border-[#d6cfc0] space-y-2">
-          <p className="font-extrabold text-[#1a1f24]">Ride for Scran</p>
-          <p className="text-xs text-[#64748b]">Earn £5.50 + tips per takeaway drop with no daily shift limit (requires a moped from Tully&apos;s).</p>
-          <button
-            disabled={!hasMoped}
-            onClick={() => {
-              adjustMoney(18.5, 'Scran moped delivery run');
-              updateState((prev) => ({
-                ...prev,
-                jobs: {
-                  ...prev.jobs,
-                  scran_rider: { ...prev.jobs.scran_rider, hired: true, shiftsDone: (prev.jobs.scran_rider?.shiftsDone || 0) + 1 },
-                },
-              }));
-              pushToast('Delivered 3 hot Scran orders around Kindlewick! +£18.50', 'green', '🛵');
-            }}
-            className="w-full py-2.5 rounded-xl bg-[#ea580c] disabled:bg-[#94a3b8] text-white font-extrabold text-xs cursor-pointer"
-          >
-            {hasMoped ? 'Go online & do 3 drops (+£18.50)' : 'Needs a moped from Tully’s Motors'}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // =========================================================================
-  // 6. KINDLEWICK CABS (Live booking, driver tracking, rating & Drive for us)
-  // =========================================================================
-  if (appId === 'kettle_cabs') {
-    const hasCar = state.ownedVehicles.some((v) => v.category === 'car' && v.delivered);
-    return (
-      <div className="p-4 space-y-3 text-sm">
-        {state.activeTaxi?.rideCompleteToRate ? (
-          <div className="bg-white rounded-2xl p-4 border border-[#d6cfc0] text-center space-y-3">
-            <p className="font-extrabold text-base">How was your ride with {state.activeTaxi.rideCompleteToRate.driverName}?</p>
-            <div className="flex justify-center gap-2 text-2xl text-[#eab308]">
-              {[1, 2, 3, 4, 5].map((s) => (
-                <button key={s} onClick={() => setTaxiRateStars(s)} className="cursor-pointer">{s <= taxiRateStars ? '★' : '☆'}</button>
-              ))}
-            </div>
-            <button
-              onClick={() => {
-                updateState((prev) => ({ ...prev, activeTaxi: null }));
-                pushToast(`Rated ${taxiRateStars}★ — cheers for riding Kindlewick Cabs!`, 'green', '🚕');
-              }}
-              className="w-full py-2.5 rounded-xl bg-[#22543d] text-white font-bold text-xs cursor-pointer"
-            >
-              Submit rating
-            </button>
-          </div>
-        ) : state.activeTaxi ? (
-          <div className="bg-white rounded-2xl p-4 border border-[#d6cfc0] space-y-2.5">
-            <p className="text-xs font-extrabold uppercase text-[#22543d]">
-              {state.activeTaxi.arrived ? 'Taxi waiting outside!' : `Arriving in ${Math.ceil(state.activeTaxi.etaMins)} min`}
-            </p>
-            <p className="font-extrabold text-base">{state.activeTaxi.driverName} · {state.activeTaxi.driverRating}★</p>
-            <p className="text-xs text-[#64748b]">{state.activeTaxi.driverCar} ({state.activeTaxi.plate})</p>
-            <p className="text-xs italic text-[#4b5563]">&ldquo;{state.activeTaxi.driverBio}&rdquo;</p>
-            <button
-              onClick={() => {
-                const dest = state.activeTaxi!.destId;
-                const dName = state.activeTaxi!.destName;
-                const drv = state.activeTaxi!.driverName;
-                const fare = state.activeTaxi!.fare;
-                if (!adjustMoney(-fare, `Kindlewick Cabs to ${dName}`)) return;
-                onTeleportTo(dest);
-                updateState((prev) => ({
-                  ...prev,
-                  activeTaxi: prev.activeTaxi
-                    ? {
-                        ...prev.activeTaxi,
-                        inCab: false,
-                        phase: 'rating',
-                        rideCompleteToRate: { driverName: drv, destName: dName, fare, tier: prev.activeTaxi.tier },
-                      }
-                    : null,
-                }));
-                pushToast(`Arrived at ${dName}! Fare ${formatGBP(fare)} paid.`, 'green', '🚕');
-              }}
-              className="w-full py-3 rounded-xl bg-[#22543d] text-white font-extrabold text-xs cursor-pointer"
-            >
-              Hop in cab to {state.activeTaxi.destName} ({formatGBP(state.activeTaxi.fare)})
-            </button>
-          </div>
-        ) : (
-          <>
-            <p className="text-xs font-extrabold uppercase text-[#525b66]">Book a cab across Kindlewick</p>
-            <div className="space-y-1.5">
-              {['kettleby_station', 'tullys_motors', 'pennyfields', 'red_lion', 'home_13'].map((bid) => {
-                const b = TOWN_BUILDINGS.find((x) => x.id === bid)!;
-                return (
-                  <button
-                    key={bid}
-                    onClick={() => {
-                      updateState((prev) => ({
-                        ...prev,
-                        activeTaxi: {
-                          driverName: 'Dave',
-                          driverRating: 4.9,
-                          driverRides: 1420,
-                          driverSince: 2019,
-                          driverCar: 'Black Albion Kestrel',
-                          driverColor: '#1f2937',
-                          plate: 'KB21 CAB',
-                          driverBio: 'Knows every shortcut past the school run.',
-                          tier: 'go',
-                          destId: b.id,
-                          destName: b.name,
-                          destX: b.doorX,
-                          destZ: b.doorZ,
-                          pickupLabel: 'High Street',
-                          pickupX: prev.playerPos.x,
-                          pickupZ: prev.playerPos.z,
-                          cabX: prev.playerPos.x + 12,
-                          cabZ: prev.playerPos.z + 6,
-                          cabHeading: 0,
-                          phase: 'arrived_pickup',
-                          rideProgress: 0,
-                          paymentMethod: 'cash',
-                          fare: 4.8,
-                          etaMins: 2,
-                          totalEtaMins: 2,
-                          arrived: true,
-                          secondTextSent: false,
-                          inCab: false,
-                        },
-                      }));
-                    }}
-                    className="w-full p-3 rounded-xl bg-white border border-[#d6cfc0] flex justify-between items-center text-xs font-bold cursor-pointer"
-                  >
-                    <span>{b.name}</span>
-                    <span className="text-[#22543d]">£4.80</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="bg-white rounded-2xl p-3.5 border border-[#d6cfc0] space-y-2">
-              <p className="font-extrabold text-xs">Drive for Kindlewick Cabs (24/7)</p>
-              <button
-                disabled={!hasCar}
-                onClick={() => {
-                  const night = state.hour >= 22 || state.hour < 6;
-                  const earn = night ? 36 : 24;
-                  adjustMoney(earn, `Kindlewick Cabs fares${night ? ' (Night +50%)' : ''}`);
-                  pushToast(`Completed 3 taxi fares! Earned ${formatGBP(earn)}.`, 'green', '🚕');
-                }}
-                className="w-full py-2.5 rounded-xl bg-[#1a1f24] disabled:bg-[#94a3b8] text-white text-xs font-extrabold cursor-pointer"
-              >
-                {hasCar ? 'Pick up 3 local fares' : 'Needs a car from Tully’s Motors'}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  // =========================================================================
   // 7. KETTLENET, MY CAR, HOME, PETS, GOALS, FINDS, CAMERA, ME, COUNCIL
   // =========================================================================
   if (appId === 'kettlenet') {
@@ -1515,6 +1329,14 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
                 <span className="text-[11px] font-extrabold text-[#22543d] text-right">{j.payLabel}</span>
               </div>
               <p className="text-[11px] text-[#4b5563]">{j.description}</p>
+              {fullTime.includes(j.id)&&!j.comingSoon&&<div className="rounded-xl bg-[#edf4ec] p-2 text-xs text-green-950">
+                <b>{j.ranks.join(' → ')}</b>
+                <p className="mt-1">Promotions after 2 and 5 full shifts · current pay ×{rate(state,j.id).toFixed(2)}</p>
+                <button className="mt-2 w-full p-2 rounded-lg bg-emerald-900 text-white disabled:opacity-65 font-bold" disabled={!hasPan||state.career===j.id||!!state.activeShift} onClick={()=>{
+                 updateState(s=>({...s,career:j.id,jobs:{...s.jobs,[j.id]:{...s.jobs[j.id],hired:true}}}));
+                 pushToast('Your full-time workplace is now '+j.employer+'. Complete shifts for promotions.','green');
+                }}>{state.career===j.id?'Full time · 18% premium':state.career?'Switch full-time contract':'Start full time · +18%'}</button>
+              </div>}
               {!j.comingSoon && (
                 <div className="flex items-center justify-between pt-1 gap-2">
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#eef6f1] text-[#22543d]">
@@ -1527,6 +1349,7 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
                           if (leaveConfirmId === j.id) {
                             updateState((prev) => ({
                               ...prev,
+                              career:prev.career===j.id?undefined:prev.career,
                               jobs: { ...prev.jobs, [j.id]: { ...prev.jobs[j.id], hired: false } },
                             }));
                             setLeaveConfirmId(null);
@@ -1542,13 +1365,15 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
                     )}
                     <button
                       onClick={() => {
+                        if(j.id==='scran_rider'){openAppSafe('scran');return}
+                        if(j.id==='kettle_cabs'){openAppSafe('kettle_cabs');return}
                         updateState((prev) => ({ ...prev, gpsTargetId: j.buildingId, onboardingStep: Math.max(prev.onboardingStep, 4) }));
                         pushToast(`Directions set to ${j.employer}!`, 'green', '🧭');
                         onClosePhone();
                       }}
                       className="px-3 py-1 rounded-lg bg-[#22543d] text-white text-[10px] font-extrabold cursor-pointer"
                     >
-                      Directions
+                      {j.id==='kettle_cabs'?'Open Cabs':j.id==='scran_rider'?'Open Scran':'Directions'}
                     </button>
                   </div>
                 </div>

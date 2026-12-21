@@ -1,3 +1,4 @@
+import {ServiceShift} from './ServiceShift';
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Clock, Flame, Sparkles, Star, UtensilsCrossed, X } from 'lucide-react';
 
@@ -17,7 +18,9 @@ export interface JobMinigameResult {
   summary: string;
 }
 
-interface JobMinigameModalProps {
+export interface JobMinigameModalProps {
+  hour?:number;
+  onLine?:(ids?:number[])=>void;
   kind: JobMinigameKind;
   title: string;
   subtitle: string;
@@ -26,30 +29,6 @@ interface JobMinigameModalProps {
   onCancel: () => void;
 }
 
-interface TableOrder {
-  id: number;
-  tableName: string;
-  customer: string;
-  item: string;
-  emoji: string;
-  patience: number; // 0..100
-  status: 'waiting_order' | 'cooking' | 'ready_to_serve' | 'served';
-}
-
-const CAFE_ITEMS = [
-  { name: 'Bacon Butty & Tea', emoji: '🥓' },
-  { name: 'Full English', emoji: '🍳' },
-  { name: 'Flat White & Scone', emoji: '☕' },
-  { name: 'Rainy-Day Soup', emoji: '🍲' },
-];
-
-const TANDOORI_ITEMS = [
-  { name: 'Chicken Tikka Masala', emoji: '🍛' },
-  { name: 'Lamb Rogan & Naan', emoji: '🫓' },
-  { name: 'Sizzling Tandoori Mix', emoji: '🔥' },
-  { name: 'Punjabi Samosa Platter', emoji: '🥟' },
-];
-
 const PUB_DRINKS = [
   { name: 'Kindlewick Gold Ale', emoji: '🍺', targetFill: 78 },
   { name: 'Yorkshire Bitter', emoji: '🍻', targetFill: 82 },
@@ -57,9 +36,10 @@ const PUB_DRINKS = [
   { name: 'Stout & Lime', emoji: '🖤', targetFill: 85 },
 ];
 
-const CUSTOMERS = ['Maureen', 'Stan', 'Gary', 'Mrs Patel', 'Bev', 'Priya', 'Mr Okafor', 'Claire'];
-
-export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
+export function JobMinigameModal(props:JobMinigameModalProps){
+  return ['cafe_rosa','tandoori','business_counter'].includes(props.kind)?<ServiceShift {...props}/>:<SkillShift {...props}/>;
+}
+const SkillShift:React.FC<JobMinigameModalProps>=({
   kind,
   title,
   subtitle,
@@ -67,7 +47,6 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
   onComplete,
   onCancel,
 }) => {
-  const isTableService = kind === 'cafe_rosa' || kind === 'tandoori' || kind === 'business_counter';
   const isBarPour = kind === 'red_lion';
   const isSupermarket = kind === 'pennyfields_shelves' || kind === 'pennyfields_bakery' || kind === 'pennyfields_goods';
 
@@ -78,28 +57,6 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
   const [tips, setTips] = useState(0);
   const [feedback, setFeedback] = useState<string>('Serve customers swiftly to earn 5★ & top tips!');
   const [finished, setFinished] = useState(false);
-
-  // Table service state
-  const [tables, setTables] = useState<TableOrder[]>(() => {
-    const pool =
-      kind === 'tandoori'
-        ? TANDOORI_ITEMS
-        : kind === 'business_counter' && businessMenu && businessMenu.length > 0
-        ? businessMenu.map((m) => ({ name: m.name, emoji: '🛍️' }))
-        : CAFE_ITEMS;
-    return [1, 2, 3, 4].map((n) => {
-      const pick = pool[(n - 1) % pool.length];
-      return {
-        id: n,
-        tableName: kind === 'business_counter' ? `Customer #${n}` : `Table ${n}`,
-        customer: CUSTOMERS[(n * 2) % CUSTOMERS.length],
-        item: pick.name,
-        emoji: pick.emoji,
-        patience: 90 + (n % 2) * 10,
-        status: n <= 2 ? 'waiting_order' : 'served',
-      };
-    });
-  });
 
   // Bar pouring state
   const [currentDrinkIdx, setCurrentDrinkIdx] = useState(0);
@@ -113,8 +70,9 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
   const [ovenHeat, setOvenHeat] = useState(25);
   const ovenDirRef = useRef(1);
 
+  const paid=useRef(false);
   const finishShift = (finalServed: number, finalTips: number, finalMistakes: number) => {
-    if (finished) return;
+    if(paid.current)return;paid.current=true;
     setFinished(true);
     const ratio = finalServed / TARGET_SERVED;
     const rawStars = Math.round(Math.min(5, Math.max(1, ratio * 5 - finalMistakes * 0.5)));
@@ -141,46 +99,6 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished, servedCount, tips, mistakes]);
-
-  // Table service patience & new customer spawner
-  useEffect(() => {
-    if (!isTableService || finished) return;
-    const pool =
-      kind === 'tandoori'
-        ? TANDOORI_ITEMS
-        : kind === 'business_counter' && businessMenu && businessMenu.length > 0
-        ? businessMenu.map((m) => ({ name: m.name, emoji: '🛍️' }))
-        : CAFE_ITEMS;
-
-    const tick = window.setInterval(() => {
-      setTables((prev) =>
-        prev.map((t) => {
-          if (t.status === 'served') {
-            if (Math.random() < 0.16) {
-              const pick = pool[Math.floor(Math.random() * pool.length)];
-              return {
-                ...t,
-                customer: CUSTOMERS[Math.floor(Math.random() * CUSTOMERS.length)],
-                item: pick.name,
-                emoji: pick.emoji,
-                patience: 100,
-                status: 'waiting_order',
-              };
-            }
-            return t;
-          }
-          const nextPatience = Math.max(0, t.patience - 2.4);
-          if (nextPatience <= 0) {
-            setMistakes((m) => m + 1);
-            setFeedback(`${t.customer} got tired of waiting and left!`);
-            return { ...t, status: 'served', patience: 100 };
-          }
-          return { ...t, patience: nextPatience };
-        })
-      );
-    }, 450);
-    return () => window.clearInterval(tick);
-  }, [isTableService, finished, kind, businessMenu]);
 
   // Bar pour loop
   useEffect(() => {
@@ -221,27 +139,6 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
     return () => window.clearInterval(t);
   }, [kind, finished]);
 
-  const handleTableAction = (t: TableOrder) => {
-    if (t.status === 'waiting_order') {
-      setTables((prev) => prev.map((x) => (x.id === t.id ? { ...x, status: 'cooking' } : x)));
-      setFeedback(`Order sent to kitchen: ${t.item} for ${t.customer}!`);
-      window.setTimeout(() => {
-        setTables((prev) => prev.map((x) => (x.id === t.id && x.status === 'cooking' ? { ...x, status: 'ready_to_serve' } : x)));
-      }, 1100);
-    } else if (t.status === 'ready_to_serve') {
-      const tipGain = t.patience > 65 ? 3.5 : t.patience > 35 ? 2.0 : 1.0;
-      const nextServed = servedCount + 1;
-      const nextTips = tips + tipGain;
-      setServedCount(nextServed);
-      setTips(nextTips);
-      setFeedback(`Served ${t.item} to ${t.customer}! +£${tipGain.toFixed(2)} tip`);
-      setTables((prev) => prev.map((x) => (x.id === t.id ? { ...x, status: 'served', patience: 100 } : x)));
-      if (nextServed >= TARGET_SERVED) {
-        finishShift(nextServed, nextTips, mistakes);
-      }
-    }
-  };
-
   const handleReleasePour = () => {
     if (!isPouring) return;
     setIsPouring(false);
@@ -281,7 +178,9 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
           { label: 'Aisle 4 · Bread & Cakes', emoji: '🍞' },
         ];
 
+  const [scanned,setScanned]=useState(false);
   const handleSupermarketPick = (idx: number) => {
+    if(!scanned)return;setScanned(false);
     if (idx === targetCode) {
       const nextServed = servedCount + 1;
       const nextTips = tips + 2.2;
@@ -301,6 +200,7 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
 
   const handlePullTray = () => {
     if (ovenHeat >= 58 && ovenHeat <= 78) {
+      setOvenHeat(10);ovenDirRef.current=1;
       const nextServed = servedCount + 1;
       const nextTips = tips + 2.5;
       setServedCount(nextServed);
@@ -356,70 +256,6 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
           <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950">
             {feedback}
           </div>
-
-          {/* 1. TABLE / COUNTER SERVING MINIGAME */}
-          {isTableService && (
-            <div className="grid grid-cols-2 gap-3">
-              {tables.map((t) => {
-                const isWaiting = t.status === 'waiting_order';
-                const isCooking = t.status === 'cooking';
-                const isReady = t.status === 'ready_to_serve';
-                return (
-                  <div
-                    key={t.id}
-                    className={`rounded-2xl p-3 border-2 transition-all ${
-                      isReady
-                        ? 'bg-emerald-50 border-emerald-500 shadow-md'
-                        : isWaiting
-                        ? 'bg-white border-amber-400 shadow-sm'
-                        : isCooking
-                        ? 'bg-orange-50 border-orange-300'
-                        : 'bg-stone-100 border-stone-200 opacity-60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-[11px] font-bold text-stone-500 mb-1">
-                      <span>{t.tableName}</span>
-                      <span>{t.status !== 'served' ? t.customer : 'Empty'}</span>
-                    </div>
-
-                    {t.status !== 'served' ? (
-                      <>
-                        <div className="flex items-center gap-2 my-1.5">
-                          <span className="text-2xl">{t.emoji}</span>
-                          <span className="text-xs font-extrabold leading-tight text-stone-900">{t.item}</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-stone-200 rounded-full overflow-hidden mb-2.5">
-                          <div
-                            className={`h-full transition-all ${
-                              t.patience > 50 ? 'bg-emerald-500' : t.patience > 25 ? 'bg-amber-500' : 'bg-red-500'
-                            }`}
-                            style={{ width: `${t.patience}%` }}
-                          />
-                        </div>
-                        <button
-                          onClick={() => handleTableAction(t)}
-                          disabled={isCooking}
-                          className={`w-full py-2 rounded-xl text-xs font-extrabold transition ${
-                            isReady
-                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                              : isWaiting
-                              ? 'bg-amber-500 hover:bg-amber-600 text-stone-950'
-                              : 'bg-orange-200 text-orange-900 cursor-wait'
-                          }`}
-                        >
-                          {isWaiting ? 'Take Order' : isCooking ? 'Preparing…' : 'Serve Now!'}
-                        </button>
-                      </>
-                    ) : (
-                      <div className="py-5 text-center text-[11px] font-semibold text-stone-400">
-                        Waiting for next guest…
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
 
           {/* 2. THE RED LION BAR POURING MINIGAME */}
           {isBarPour && (
@@ -484,8 +320,8 @@ export const JobMinigameModal: React.FC<JobMinigameModalProps> = ({
             </div>
           )}
 
-          {/* 4. PENNYFIELDS SHELVES / GOODS IN FORKLIFT */}
-          {(kind === 'pennyfields_shelves' || kind === 'pennyfields_goods') && (
+          {(kind==='pennyfields_goods'||kind==='pennyfields_shelves')&&!scanned&&<button onClick={()=>{setScanned(true);setFeedback('Label scanned. Match the destination below.')}} className="w-full rounded-xl p-4 font-bold bg-emerald-900 text-white">{kind==='pennyfields_goods'?'Lift pallet & scan manifest':'Scan next carton'}</button>}
+          {scanned && (kind === 'pennyfields_shelves' || kind === 'pennyfields_goods') && (
             <div className="space-y-3">
               <div className="rounded-2xl bg-white border border-stone-200 p-3.5 text-center">
                 <div className="text-[11px] font-bold uppercase text-stone-500">

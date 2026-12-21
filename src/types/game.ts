@@ -178,7 +178,7 @@ export interface ActiveShift {
   rideScore: number;
   earningsBase: number;
   bonus: number;
-  stops?: { name: string; x: number; z: number; done: boolean }[];
+  stops?: { name: string; x: number; z: number; done: boolean; action?:'pickup'|'drop'; building?:string }[];
   isNight?: boolean;
   isOvertime?: boolean;
 }
@@ -613,7 +613,8 @@ export type PhoneModelId = 'kettle_se' | 'kettle_13' | 'kettle_14' | 'kettle_16_
 export interface ActiveScranOrder {
   id: string;
   restaurantName: string;
-  items: { name: string; qty: number; price: number; isAlcohol?: boolean }[];
+  groceries?: boolean;
+  items: { name: string; qty: number; price: number; isAlcohol?: boolean; hunger?:number; energy?:number; happiness?:number }[];
   total: number;
   paymentMethod: string;
   status: 'preparing' | 'rider_en_route' | 'arriving' | 'delivered';
@@ -872,6 +873,7 @@ export interface GameState {
   council: CouncilState;
   storyChapter: number; // 1..5
   storyStepsDone: string[];
+  pendingStorySteps?:string[];
   skills: PlayerSkills;
   distanceWalkedM: number;
   distanceDrivenM: number;
@@ -892,6 +894,12 @@ export interface GameState {
   wheelieBinOut: boolean;
   binMissedWeeks: number;
   fridgeStock: Record<string, number>;
+  portions?: Record<string,{hunger:number;energy:number;happiness:number;drink:boolean}>;
+  gesture?: {action:'eat'|'drink'|'feed';started:number};
+  career?: string;
+  serviceLine?:number[];
+
+
   recipesUnlocked: string[];
   furniturePlaced: PlacedFurniture[];
   furnitureStorage: { itemId: string; qty: number }[];
@@ -986,6 +994,7 @@ export interface GameState {
 }
 
 export interface SeatTarget {
+  returnPos?:{x:number;z:number;heading:number};
   id: string;
   label: string;
   x: number;
