@@ -375,3 +375,9 @@ export const SAUNDERSBY_BUILDINGS: TownBuilding[] = [
     subtitle: 'Coastal Cottage',
   },
 ];
+
+// All six bays face the central inspection aisle. Vans need 4.8 m of clearance.
+export const carLot = {
+ x:-89.5,z:14,
+ slots:[[-1.4,-3],[1.55,-3],[4.5,-3],[-1.4,3],[1.55,3],[4.5,3]]
+};

@@ -418,6 +418,12 @@ for (const [i, x] of south.entries()) {
   if (Math.abs(x) <= 28) ROAD_EDGES.push([junction(x,55.2), id,
     x === 0 ? 'Market Bridge' : x === 28 ? 'Station Bridge' : 'Kindlewick Bridge']);
 }
+for(const [i,x] of south.entries()){
+  const id=junction(x,95);
+  ROAD_NODES.push({id,x,z:95,streetName:'Orchard Quay'});
+  if(i)ROAD_EDGES.push([junction(south[i-1],95),id,'Orchard Quay']);
+  if(Math.abs(x)<=28)ROAD_EDGES.push([junction(x,71.8),id,x===0?'Orchard Street':'Quay Approach']);
+}
 ROAD_NODES.push({ id: 'forecourt', x: 28, z: -37, streetName: 'Station Forecourt' });
 ROAD_EDGES.push([junction(28,-26), 'forecourt', 'Station Approach']);
 const junctions = new Map(ROAD_NODES.map(n => [n.id,n]));

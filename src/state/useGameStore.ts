@@ -1,3 +1,5 @@
+import {storyMessages} from './story';
+import {advanceOrder,vitalStep} from './dailyLife';
 import { checkIn, WALK_REWARD, WALK_STOPS } from '../data/townWalk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -224,7 +226,7 @@ export function createInitialState(): GameState {
       routerDelivered: false,
     },
     bills: [
-      { id: 'bill_rent', title: 'Weekly Rent · 13 Kindlewick', provider: 'Hopkins Lettings', category: 'rent', amount: 85, dueDay: 8, autoPay: true, status: 'upcoming', lateFee: 0 },
+      { id: 'bill_rent', title: 'Weekly Rent · 13 Kindlewick', provider: 'Hopkins Lettings', category: 'rent', amount: 72, dueDay: 8, autoPay: true, status: 'upcoming', lateFee: 0 },
       { id: 'bill_electric', title: 'Kindlewick Electric Utility', provider: 'Kindlewick Power Co.', category: 'electric', amount: 22, dueDay: 6, autoPay: false, status: 'upcoming', lateFee: 0 },
       { id: 'bill_council', title: 'Council Tax · Band A', provider: 'Kindlewick Borough Council', category: 'council', amount: 24, dueDay: 7, autoPay: false, status: 'upcoming', lateFee: 0 },
       { id: 'bill_phone', title: 'KettleTel SIM Maintenance', provider: 'KettleTel 5G', category: 'phone', amount: 9, dueDay: 5, autoPay: false, status: 'upcoming', lateFee: 0 },
@@ -273,7 +275,7 @@ export function createInitialState(): GameState {
     },
     distanceWalkedM: 0,
     distanceDrivenM: 0,
-    weeklyRent: 85,
+    weeklyRent: 72,
     rentArrears: 0,
     rentPaidAhead: false,
     hasReference: false,
@@ -590,6 +592,8 @@ export function useGameStore(paused = false) {
         return {
           ...base,
           ...parsed,
+          storyStepsDone:(parsed.storyStepsDone||[]).map((id:string)=>id==='st_credit_card'?'st_furnish':id),
+          gesture: undefined,serviceLine:undefined,
           upiId: parsed.upiId || base.upiId,
           idWallet: {
             aadhaar: { ...base.idWallet.aadhaar, ...(parsed.idWallet?.aadhaar || {}) },
@@ -599,7 +603,8 @@ export function useGameStore(paused = false) {
           },
           mobilePlan: { ...base.mobilePlan, ...(parsed.mobilePlan || {}) },
           kettleNet: { ...base.kettleNet, ...(parsed.kettleNet || {}) },
-          bills: Array.isArray(parsed.bills) && parsed.bills.length > 0 ? parsed.bills : base.bills,
+          weeklyRent:parsed.currentHomeId==='home_13'&&parsed.weeklyRent===85?72:parsed.weeklyRent??base.weeklyRent,
+          bills: Array.isArray(parsed.bills) && parsed.bills.length>0?parsed.bills.map((b: GameState['bills'][number])=>b.category==='rent'&&b.amount===85&&parsed.currentHomeId==='home_13'?{...b,amount:72}:b): base.bills,
           doorstepOrders: Array.isArray(parsed.doorstepOrders) ? parsed.doorstepOrders : [],
           publicGarage: { ...base.publicGarage, ...(parsed.publicGarage || {}) },
           economy: { ...base.economy, ...(parsed.economy || {}) },
@@ -709,6 +714,12 @@ export function useGameStore(paused = false) {
   const updateState = useCallback((updater: (prev: GameState) => GameState) => {
     setState((prev) => {
       const next = updater(prev);
+      if(next.seatedAt&&!prev.seatedAt){
+        return {...next,seatedAt:{...next.seatedAt,returnPos:prev.playerPos}};
+      }
+      if(next.hunger>prev.hunger && next.gesture===prev.gesture && !prev.sleeping && !next.sandbox.infiniteEnergy){
+        return {...next,gesture:{action: next.hunger-prev.hunger<=14?'drink':'eat',started:Date.now()}};
+      }
       return next;
     });
   }, []);
@@ -1077,8 +1088,7 @@ export function useGameStore(paused = false) {
       }
 
       const hoursElapsed = mins / 60;
-      let energy = prev.sandbox.infiniteEnergy ? 100 : Math.max(0, prev.energy - hoursElapsed * 2.1);
-      let hunger = !prev.settings.gettingHungry || prev.sandbox.infiniteEnergy ? 100 : Math.max(0, prev.hunger - hoursElapsed * 4.2);
+      let {energy,hunger} = vitalStep(prev,hoursElapsed);
       let hoursWithoutSleep = prev.hoursWithoutSleep + hoursElapsed;
       let sleeping = prev.sleeping;
 
@@ -1103,7 +1113,7 @@ export function useGameStore(paused = false) {
       let electricMeter = prev.electricMeter;
       if (!prev.hasDirectDebitElectric && !prev.sandbox.noRentOrPowerCuts && !prev.sandbox.autoRefillMeter) {
         const drainPerHr = 0.6 / 24 + (prev.lightsOn ? 0.04 : 0);
-        electricMeter = Math.max(0, Math.round((electricMeter - drainPerHr * hoursElapsed) * 100) / 100);
+        electricMeter = Math.max(0, electricMeter - drainPerHr * hoursElapsed);
         if (prev.electricMeter >= 2 && electricMeter < 2) {
           setTimeout(() => pushToast(`The meter's beeping: £${electricMeter.toFixed(2)} left. Top up at the Corner Shop or Post Office.`, 'charcoal', '⚡'), 100);
         }
@@ -1125,190 +1135,8 @@ export function useGameStore(paused = false) {
         };
       });
 
-      // Active Uber-style Kindlewick Cabs live road-only movement, random driver search & driver banter
-      let activeTaxi = prev.activeTaxi;
+      const activeTaxi = prev.activeTaxi;
       let playerPos = prev.playerPos;
-      if (activeTaxi) {
-        const driverFirst = activeTaxi.driverName.split(' ')[0];
-        const advanceAlongPolyline = (
-          pts: { x: number; z: number }[],
-          curX: number,
-          curZ: number,
-          startIdx: number,
-          budget: number,
-          fallbackHeading: number
-        ) => {
-          let x = curX;
-          let z = curZ;
-          let idx = Math.max(1, Math.min(startIdx, pts.length - 1));
-          let rem = budget;
-          let heading = fallbackHeading;
-          let reachedEnd = false;
-
-          while (rem > 0.01 && idx < pts.length) {
-            const target = pts[idx];
-            const dx = target.x - x;
-            const dz = target.z - z;
-            const segDist = Math.hypot(dx, dz);
-            if (segDist <= 0.15) {
-              x = target.x;
-              z = target.z;
-              idx += 1;
-              continue;
-            }
-            heading = Math.atan2(dx, dz);
-            if (rem >= segDist) {
-              x = target.x;
-              z = target.z;
-              rem -= segDist;
-              idx += 1;
-            } else {
-              x += (dx / segDist) * rem;
-              z += (dz / segDist) * rem;
-              rem = 0;
-            }
-          }
-
-          if (idx >= pts.length) {
-            reachedEnd = true;
-            const last = pts[pts.length - 1];
-            x = last.x;
-            z = last.z;
-          }
-
-          // Calculate remaining polyline distance
-          let remainingDist = 0;
-          if (!reachedEnd && idx < pts.length) {
-            remainingDist += Math.hypot(pts[idx].x - x, pts[idx].z - z);
-            for (let i = idx; i < pts.length - 1; i++) {
-              remainingDist += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
-            }
-          }
-          let totalDist = 0;
-          for (let i = 0; i < pts.length - 1; i++) {
-            totalDist += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
-          }
-
-          return { x, z, idx, heading, reachedEnd, remainingDist, totalDist: Math.max(1, totalDist) };
-        };
-
-        if (activeTaxi.phase === 'searching') {
-          if (Date.now() >= (activeTaxi.searchEndsAtMs ?? 0)) {
-            const carDesc = activeTaxi.driverCar.toLowerCase();
-            const plateStr = activeTaxi.plate;
-            setTimeout(
-              () => pushToast(`${driverFirst}'s on the way in a ${carDesc} (${plateStr}).`, 'green', '🚕'),
-              60
-            );
-            activeTaxi = { ...activeTaxi, phase: 'en_route_pickup', routeIdx: 1 };
-          }
-        } else if (activeTaxi.phase === 'en_route_pickup') {
-          const route =
-            activeTaxi.pickupRoute && activeTaxi.pickupRoute.length >= 2
-              ? activeTaxi.pickupRoute
-              : [
-                  { x: activeTaxi.cabX, z: activeTaxi.cabZ },
-                  { x: activeTaxi.pickupX, z: activeTaxi.pickupZ },
-                ];
-          const mv = advanceAlongPolyline(
-            route,
-            activeTaxi.cabX,
-            activeTaxi.cabZ,
-            activeTaxi.routeIdx ?? 1,
-            mins * 5.8,
-            activeTaxi.cabHeading
-          );
-          const nextEta = mv.reachedEnd ? 0 : Math.max(1, Math.ceil((mv.remainingDist / mv.totalDist) * activeTaxi.totalEtaMins));
-          if (mv.reachedEnd && !activeTaxi.arrived) {
-            const carDesc = activeTaxi.driverCar.toLowerCase();
-            const plateStr = activeTaxi.plate;
-            setTimeout(
-              () => pushToast(`${driverFirst}: "I'm outside now. ${carDesc}, ${plateStr} 🚕"`, 'green', '🚕'),
-              80
-            );
-          }
-          activeTaxi = {
-            ...activeTaxi,
-            cabX: mv.x,
-            cabZ: mv.z,
-            cabHeading: mv.heading,
-            routeIdx: mv.idx,
-            etaMins: nextEta,
-            arrived: mv.reachedEnd,
-            phase: mv.reachedEnd ? 'arrived_pickup' : 'en_route_pickup',
-          };
-        } else if (activeTaxi.phase === 'in_ride') {
-          const route =
-            activeTaxi.rideRoute && activeTaxi.rideRoute.length >= 2
-              ? activeTaxi.rideRoute
-              : [
-                  { x: activeTaxi.cabX, z: activeTaxi.cabZ },
-                  { x: activeTaxi.destX, z: activeTaxi.destZ },
-                ];
-          const mv = advanceAlongPolyline(
-            route,
-            activeTaxi.cabX,
-            activeTaxi.cabZ,
-            activeTaxi.routeIdx ?? 1,
-            mins * 7.8,
-            activeTaxi.cabHeading
-          );
-          const progress = mv.reachedEnd ? 1 : Math.max(0, Math.min(0.99, 1 - mv.remainingDist / mv.totalDist));
-          const remMins = Math.max(1, Math.ceil((1 - progress) * Math.max(3, activeTaxi.totalEtaMins)));
-          playerPos = { x: mv.x, z: mv.z, heading: mv.heading };
-
-          // Live Kindlewick driver banter during the ride!
-          let driverChatter = activeTaxi.driverChatter ?? null;
-          let chatterStage = activeTaxi.chatterStage ?? 0;
-          const pName = prev.character.name || 'mate';
-          if (chatterStage === 0) {
-            driverChatter = `Alright, ${pName}! ${activeTaxi.destName}. Won't be long.`;
-            chatterStage = 1;
-          } else if (chatterStage === 1 && progress >= 0.45) {
-            const midQuotes = [
-              'You want to see the High Street on a Friday night. Like the Wild West, it is.',
-              'Been non-stop since seven this morning. Kindlewick never sleeps these days!',
-              prev.weather === 'Rainy' || prev.weather === 'Stormy'
-                ? "Proper wet one out there tonight — glad you didn't have to walk it."
-                : 'Lovely stretch of road along here, best shortcut in Kindlewick.',
-              'Did you see the match last night? Ref needed his eyes testing!',
-            ];
-            driverChatter = midQuotes[Math.floor((prev.day + activeTaxi.driverRides) % midQuotes.length)];
-            chatterStage = 2;
-          }
-
-          if (mv.reachedEnd) {
-            const done = { driverName: activeTaxi.driverName, destName: activeTaxi.destName, fare: activeTaxi.fare, tier: activeTaxi.tier };
-            setTimeout(() => pushToast(`${driverFirst}: "Here we are — ${done.destName}. Take care!"`, 'green', '🏁'), 80);
-            playerPos = { x: activeTaxi.destX, z: activeTaxi.destZ, heading: mv.heading };
-            activeTaxi = {
-              ...activeTaxi,
-              cabX: mv.x,
-              cabZ: mv.z,
-              cabHeading: mv.heading,
-              rideProgress: 1,
-              etaMins: 0,
-              inCab: false,
-              phase: 'rating',
-              driverChatter: null,
-              rideCompleteToRate: done,
-            };
-          } else {
-            activeTaxi = {
-              ...activeTaxi,
-              cabX: mv.x,
-              cabZ: mv.z,
-              cabHeading: mv.heading,
-              routeIdx: mv.idx,
-              rideProgress: progress,
-              etaMins: remMins,
-              driverChatter,
-              chatterStage,
-            };
-          }
-        }
-      }
-
       // Active public transport passenger ride (Bus / Train)
       let activePublicRide = prev.activePublicRide ?? null;
       if (activePublicRide) {
@@ -1331,25 +1159,10 @@ export function useGameStore(paused = false) {
         activeScranGig = { ...activeScranGig, remainingMins: nextRem };
       }
 
-      // Active Uber Eats-style Scran live delivery countdown
-      let activeScranOrder = prev.activeScranOrder;
-      let scranHappinessGain = 0;
-      if (activeScranOrder) {
-        const nextEta = Math.max(0, activeScranOrder.etaMins - mins * 2.2);
-        if (nextEta <= 0) {
-          const completedOrder = activeScranOrder;
-          hunger = Math.min(100, hunger + completedOrder.hungerRestore);
-          energy = Math.min(100, energy + completedOrder.energyRestore);
-          scranHappinessGain = completedOrder.happinessBoost;
-          activeScranOrder = null;
-          setTimeout(() => {
-            pushToast(`🛵 ${completedOrder.riderName} delivered your ${completedOrder.restaurantName} order! Enjoy!`, 'green', '🍔');
-          }, 80);
-        } else {
-          const nextStatus: 'preparing' | 'rider_en_route' | 'arriving' =
-            nextEta <= 4 ? 'arriving' : nextEta <= 10 ? 'rider_en_route' : 'preparing';
-          activeScranOrder = { ...activeScranOrder, etaMins: nextEta, status: nextStatus };
-        }
+      const delivery=advanceOrder(prev,mins);
+      if(prev.activeScranOrder && delivery.activeScranOrder===null){
+        const order=prev.activeScranOrder;
+        setTimeout(()=>pushToast(order.riderName+' delivered to your doorstep. Open Fridge & hob at home to '+(order.groceries?'cook.':'eat.'),'green','🛵'),50);
       }
 
       // Doorstep furniture delivery queue countdown (Free 3-9d / Standard 24h / Express 1h)
@@ -1771,6 +1584,7 @@ export function useGameStore(paused = false) {
           }
         }
 
+        bills=bills.map(b=>b.category==='rent'?{...b,title:'Weekly Rent · '+currentHomeAddress,amount:weeklyRent}:b);
         // Daily Bills check: AutoPay or Late Fees if unpaid past dueDay
         bills = bills.map((b) => {
           if (b.status === 'paid') {
@@ -1980,14 +1794,10 @@ export function useGameStore(paused = false) {
         minute: totalMin,
         season,
         playerPos,
-        energy: Math.round(energy * 10) / 10,
-        health: Math.min(
-          100,
-          Math.round(((prev.health ?? 100) + (sleeping ? hoursElapsed * 14 : hunger > 45 && energy > 35 ? hoursElapsed * 2.2 : 0)) * 10) / 10
-        ),
-        hunger: Math.round(hunger * 10) / 10,
-        hygiene: Math.max(15, Math.round((prev.hygiene - hoursElapsed * 1.1) * 10) / 10),
-        stress: Math.max(0, Math.min(100, Math.round((prev.stress + (energy < 25 ? hoursElapsed * 2.5 : -hoursElapsed * 0.8)) * 10) / 10)),
+        energy,hunger,
+        health: Math.min(100,Math.max(5,(prev.health??100)+hoursElapsed*(sleeping?12:hunger<=1?-3:hunger>45&&energy>35?2.2:0))),
+        hygiene:Math.max(15,prev.hygiene-hoursElapsed*1.1),
+        stress:Math.max(0,Math.min(100,prev.stress+hoursElapsed*(energy<25?2.5:-.8))),
         hoursWithoutSleep,
         sleeping,
         electricMeter,
@@ -2004,7 +1814,7 @@ export function useGameStore(paused = false) {
         activeTaxi,
         activePublicRide,
         activeScranGig,
-        activeScranOrder,
+        ...delivery,
         activeLifeEvent,
         lastLifeEventDay,
         cash,
@@ -2056,7 +1866,7 @@ export function useGameStore(paused = false) {
         usedCarLot,
       };
       const targetHappy = calculateLifestyleHappiness(nextStateDraft);
-      nextStateDraft.happiness = Math.min(100, Math.max(5, Math.round(prev.happiness * 0.85 + targetHappy * 0.15 + scranHappinessGain)));
+      nextStateDraft.happiness = Math.min(100, Math.max(5, Math.round(prev.happiness * 0.85 + targetHappy * 0.15)));
       return nextStateDraft;
     });
   }, [pushToast, saveNow]);
@@ -2064,6 +1874,218 @@ export function useGameStore(paused = false) {
   const skipHours = useCallback((hours: number) => {
     advanceMinutes(hours * 60, true);
   }, [advanceMinutes]);
+
+  // Cab motion uses elapsed wall time, independent of the half-second economy clock.
+  const cabMoving = !!state.activeTaxi && (state.activeTaxi.phase === 'searching' ||
+    state.activeTaxi.phase === 'in_ride' || (state.activeTaxi.phase === 'en_route_pickup' && !state.activeTaxi.arrived));
+  useEffect(() => {
+    if (paused || !cabMoving) return;
+    let last = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const mins = Math.min(.2, (now - last) / 1000);
+      last = now;
+      if (document.hidden || stateRef.current.phase !== 'playing') return;
+      setState(prev => {
+        if (!prev.activeTaxi) return prev;
+        let activeTaxi = prev.activeTaxi;
+        let playerPos = prev.playerPos;
+        if (activeTaxi) {
+          const driverFirst = activeTaxi.driverName.split(' ')[0];
+          const advanceAlongPolyline = (
+            pts: { x: number; z: number }[],
+            curX: number,
+            curZ: number,
+            startIdx: number,
+            budget: number,
+            fallbackHeading: number
+          ) => {
+            let x = curX;
+            let z = curZ;
+            let idx = Math.max(1, Math.min(startIdx, pts.length - 1));
+            const stop = pts[pts.length - 1];
+            const braking = idx === pts.length - 1 ? Math.min(1, Math.sqrt(Math.hypot(stop.x-x,stop.z-z)/4)) : 1;
+            let rem = budget * Math.max(.21, braking);
+            let heading = fallbackHeading;
+            let reachedEnd = false;
+
+            while (rem > 0.01 && idx < pts.length) {
+              const target = pts[idx];
+              const dx = target.x - x;
+              const dz = target.z - z;
+              const segDist = Math.hypot(dx, dz);
+              if (segDist <= 0.002) {
+                x = target.x;
+                z = target.z;
+                idx += 1;
+                continue;
+              }
+              heading = Math.atan2(dx, dz);
+              if (rem >= segDist) {
+                x = target.x;
+                z = target.z;
+                rem -= segDist;
+                idx += 1;
+              } else {
+                x += (dx / segDist) * rem;
+                z += (dz / segDist) * rem;
+                rem = 0;
+              }
+            }
+
+            if (idx >= pts.length) {
+              reachedEnd = true;
+              const last = pts[pts.length - 1];
+              x = last.x;
+              z = last.z;
+            }
+
+            // Look through the next corner. Shortest-angle blending avoids a full
+            // spin when the two headings fall on opposite sides of north.
+            if (idx + 1 < pts.length) {
+              const turn = pts[idx], next = pts[idx + 1];
+              const d = Math.hypot(turn.x - x, turn.z - z);
+              const delta = Math.atan2(next.x - turn.x, next.z - turn.z) - heading;
+              heading += Math.atan2(Math.sin(delta), Math.cos(delta)) * Math.max(0, 1 - d / 2.3) * .62;
+            }
+
+            // Calculate remaining polyline distance
+            let remainingDist = 0;
+            if (!reachedEnd && idx < pts.length) {
+              remainingDist += Math.hypot(pts[idx].x - x, pts[idx].z - z);
+              for (let i = idx; i < pts.length - 1; i++) {
+                remainingDist += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+              }
+            }
+            let totalDist = 0;
+            for (let i = 0; i < pts.length - 1; i++) {
+              totalDist += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+            }
+
+            return { x, z, idx, heading, reachedEnd, remainingDist, totalDist: Math.max(1, totalDist) };
+          };
+
+          if (activeTaxi.phase === 'searching') {
+            if (Date.now() >= (activeTaxi.searchEndsAtMs ?? 0)) {
+              const carDesc = activeTaxi.driverCar.toLowerCase();
+              const plateStr = activeTaxi.plate;
+              setTimeout(
+                () => pushToast(`${driverFirst}'s on the way in a ${carDesc} (${plateStr}).`, 'green', '🚕'),
+                60
+              );
+              activeTaxi = { ...activeTaxi, phase: 'en_route_pickup', routeIdx: 1 };
+            }
+          } else if (activeTaxi.phase === 'en_route_pickup') {
+            const route =
+              activeTaxi.pickupRoute && activeTaxi.pickupRoute.length >= 2
+                ? activeTaxi.pickupRoute
+                : [
+                    { x: activeTaxi.cabX, z: activeTaxi.cabZ },
+                    { x: activeTaxi.pickupX, z: activeTaxi.pickupZ },
+                  ];
+            const mv = advanceAlongPolyline(
+              route,
+              activeTaxi.cabX,
+              activeTaxi.cabZ,
+              activeTaxi.routeIdx ?? 1,
+              mins * 5.8,
+              activeTaxi.cabHeading
+            );
+            const nextEta = mv.reachedEnd ? 0 : Math.max(1, Math.ceil((mv.remainingDist / mv.totalDist) * activeTaxi.totalEtaMins));
+            if (mv.reachedEnd && !activeTaxi.arrived) {
+              const carDesc = activeTaxi.driverCar.toLowerCase();
+              const plateStr = activeTaxi.plate;
+              setTimeout(
+                () => pushToast(`${driverFirst}: "I'm outside now. ${carDesc}, ${plateStr} 🚕"`, 'green', '🚕'),
+                80
+              );
+            }
+            activeTaxi = {
+              ...activeTaxi,
+              cabX: mv.x,
+              cabZ: mv.z,
+              cabHeading: mv.heading,
+              routeIdx: mv.idx,
+              etaMins: nextEta,
+              arrived: mv.reachedEnd,
+              phase: mv.reachedEnd ? 'arrived_pickup' : 'en_route_pickup',
+            };
+          } else if (activeTaxi.phase === 'in_ride') {
+            const route =
+              activeTaxi.rideRoute && activeTaxi.rideRoute.length >= 2
+                ? activeTaxi.rideRoute
+                : [
+                    { x: activeTaxi.cabX, z: activeTaxi.cabZ },
+                    { x: activeTaxi.destX, z: activeTaxi.destZ },
+                  ];
+            const mv = advanceAlongPolyline(
+              route,
+              activeTaxi.cabX,
+              activeTaxi.cabZ,
+              activeTaxi.routeIdx ?? 1,
+              mins * 7.8,
+              activeTaxi.cabHeading
+            );
+            const progress = mv.reachedEnd ? 1 : Math.max(0, Math.min(0.99, 1 - mv.remainingDist / mv.totalDist));
+            const remMins = Math.max(1, Math.ceil((1 - progress) * Math.max(3, activeTaxi.totalEtaMins)));
+            playerPos = { x: mv.x, z: mv.z, heading: mv.heading };
+
+            // Live Kindlewick driver banter during the ride!
+            let driverChatter = activeTaxi.driverChatter ?? null;
+            let chatterStage = activeTaxi.chatterStage ?? 0;
+            const pName = prev.character.name || 'mate';
+            if (chatterStage === 0) {
+              driverChatter = `Alright, ${pName}! ${activeTaxi.destName}. Won't be long.`;
+              chatterStage = 1;
+            } else if (chatterStage === 1 && progress >= 0.45) {
+              const midQuotes = [
+                'You want to see the High Street on a Friday night. Like the Wild West, it is.',
+                'Been non-stop since seven this morning. Kindlewick never sleeps these days!',
+                prev.weather === 'Rainy' || prev.weather === 'Stormy'
+                  ? "Proper wet one out there tonight — glad you didn't have to walk it."
+                  : 'Lovely stretch of road along here, best shortcut in Kindlewick.',
+                'Did you see the match last night? Ref needed his eyes testing!',
+              ];
+              driverChatter = midQuotes[Math.floor((prev.day + activeTaxi.driverRides) % midQuotes.length)];
+              chatterStage = 2;
+            }
+
+            if (mv.reachedEnd) {
+              const done = { driverName: activeTaxi.driverName, destName: activeTaxi.destName, fare: activeTaxi.fare, tier: activeTaxi.tier };
+              setTimeout(() => pushToast(`${driverFirst}: "Here we are — ${done.destName}. Take care!"`, 'green', '🏁'), 80);
+              playerPos = { x: activeTaxi.destX, z: activeTaxi.destZ, heading: mv.heading };
+              activeTaxi = {
+                ...activeTaxi,
+                cabX: mv.x,
+                cabZ: mv.z,
+                cabHeading: mv.heading,
+                rideProgress: 1,
+                etaMins: 0,
+                inCab: false,
+                phase: 'rating',
+                driverChatter: null,
+                rideCompleteToRate: done,
+              };
+            } else {
+              activeTaxi = {
+                ...activeTaxi,
+                cabX: mv.x,
+                cabZ: mv.z,
+                cabHeading: mv.heading,
+                routeIdx: mv.idx,
+                rideProgress: progress,
+                etaMins: remMins,
+                driverChatter,
+                chatterStage,
+              };
+            }
+          }
+        }
+        return { ...prev, activeTaxi, playerPos };
+      });
+    }, 50);
+    return () => clearInterval(timer);
+  }, [cabMoving, paused, pushToast]);
 
   // Real-time game clock (1 real second = 1 game minute, or fast-forward during sleep)
   useEffect(() => {
@@ -2096,7 +2118,7 @@ export function useGameStore(paused = false) {
     state.council.hasParkingPermit ||
     state.council.hasAlcoholLicence;
   const hasScranTx =
-    !!state.activeScranOrder ||
+    (!!state.activeScranOrder && !state.activeScranOrder.groceries) ||
     state.transactions.some((t) => t.label.toLowerCase().includes('scran'));
   const homeComfort = calculateHomeComfort(state);
 
@@ -2134,9 +2156,9 @@ export function useGameStore(paused = false) {
     checkGoal(s.quizWins >= 1, 'quiz_champion');
     checkGoal(homeComfort >= 5, 'dream_flat');
 
-    const candidateStorySteps: string[] = [];
+    const candidateStorySteps: string[] = [...(s.pendingStorySteps??[])];
     const checkStory = (cond: boolean, stepId: string) => {
-      if (cond && !s.storyStepsDone.includes(stepId)) candidateStorySteps.push(stepId);
+      if (cond && !s.storyStepsDone.includes(stepId) && !candidateStorySteps.includes(stepId)) candidateStorySteps.push(stepId);
     };
 
     checkStory(s.hasKeys, 'st_keys');
@@ -2144,7 +2166,7 @@ export function useGameStore(paused = false) {
     checkStory(totalShiftsDone >= 1, 'st_first_shift');
     checkStory(s.quizWins >= 1 || s.nightsOutCount >= 1, 'st_quiz');
     checkStory(hasScranTx, 'st_scran');
-    checkStory(unlockedCardCount >= 1, 'st_credit_card');
+    checkStory(s.furniturePlaced.some(f=>f.zone==='home'), 'st_furnish');
     checkStory(s.ownedVehicles.length >= 1, 'st_car');
     checkStory(s.phoneModel !== 'kettle_se', 'st_phone');
     checkStory(railShiftsDone >= 1, 'st_train');
@@ -2163,6 +2185,18 @@ export function useGameStore(paused = false) {
       const g = GOALS_LIST.find((x) => x.id === goalId);
       if (g) toastsToFire.push({ text: `Goal done: ${g.title}! ${g.reward}.`, icon: '🏆' });
     }
+    // Give the next prompt once prior objectives are complete. Earlier actions
+    // still count, but piecemeal late-game rewards cannot skip a chapter.
+    const eligible = [...s.storyStepsDone];
+    for (const obj of allObjectives) {
+      if (eligible.includes(obj.id)) continue;
+      if (!candidateStorySteps.includes(obj.id)) break;
+      eligible.push(obj.id);
+    }
+    const pending=candidateStorySteps.filter(id=>!eligible.includes(id));
+    const newPending=pending.some(id=>!s.pendingStorySteps?.includes(id));
+    candidateStorySteps.splice(0,candidateStorySteps.length,...eligible.slice(s.storyStepsDone.length));
+    if(!newPending && !candidateStorySteps.length && !candidateGoals.length)return;
     for (const stepId of candidateStorySteps) {
       const obj = allObjectives.find((o) => o.id === stepId);
       if (obj) {
@@ -2176,7 +2210,7 @@ export function useGameStore(paused = false) {
     setState((prev) => {
       const goalsToAdd = candidateGoals.filter((id) => !prev.goalsDone.includes(id));
       const stepsToAdd = candidateStorySteps.filter((id) => !prev.storyStepsDone.includes(id));
-      if (goalsToAdd.length === 0 && stepsToAdd.length === 0) return prev;
+      if (!newPending && goalsToAdd.length === 0 && stepsToAdd.length === 0) return prev;
 
       let nextCash = prev.cash;
       let nextHappiness = prev.happiness;
@@ -2216,11 +2250,11 @@ export function useGameStore(paused = false) {
         nextCreditScore = Math.min(999, nextCreditScore + 8);
       }
 
-      let nextChap = prev.storyChapter;
+      let nextChap = 1;
       for (const ch of STORY_CHAPTERS) {
         if (ch.objectives.every((o) => nextStepsDone.includes(o.id))) {
-          nextChap = Math.max(nextChap, Math.min(5, ch.chapter + 1));
-        }
+          nextChap = Math.min(5, ch.chapter + 1);
+        } else break;
       }
 
       return {
@@ -2231,6 +2265,8 @@ export function useGameStore(paused = false) {
         furnitureStorage: nextStorage,
         transactions: nextTransactions.slice(0, 80),
         goalsDone: nextGoalsDone,
+        natterThreads:storyMessages(prev,stepsToAdd),
+        pendingStorySteps:pending,
         storyStepsDone: nextStepsDone,
         storyChapter: nextChap,
       };
@@ -2470,10 +2506,16 @@ export function useGameStore(paused = false) {
         const dt = 0.1;
 
         if (tc.autopilot) {
-          const nextIdx = Math.min(COASTWAY_STATIONS.length - 1, tc.stationIndex + (tc.direction === 1 ? 1 : 0));
+          const nextIdx = Math.max(0,Math.min(COASTWAY_STATIONS.length - 1,tc.stationIndex+tc.direction));
           const targetDist = COASTWAY_STATIONS[nextIdx].dist;
           const distRem = Math.abs(targetDist - tc.distanceAlongTrack);
-          if (tc.doorsOpen) {
+          if (nextIdx === tc.stationIndex) {
+            tc.autopilot = false;
+            tc.leverNotch = 0;
+            tc.speedMph = 0;
+            tc.doorsOpen = true;
+            tc.boardingCount = 0;
+          } else if (tc.doorsOpen) {
             if (tc.boardingCount > 0) {
               tc.boardingCount = Math.max(0, tc.boardingCount - 1);
             } else {
@@ -2490,9 +2532,9 @@ export function useGameStore(paused = false) {
               tc.boardingCount = 3;
             }
           } else if (distRem < 180) {
-            tc.leverNotch = tc.speedMph > 16 ? -2 : 0;
+            tc.leverNotch = tc.speedMph > 16 ? -2 : tc.speedMph < 12 ? 1 : 0;
           } else {
-            tc.leverNotch = tc.speedMph < tc.speedLimit - 3 ? 3 : 1;
+            tc.leverNotch = tc.speedMph < tc.speedLimit - 3 ? 3 : tc.speedMph > tc.speedLimit ? -1 : 0;
           }
         }
 

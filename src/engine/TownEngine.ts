@@ -1,5 +1,8 @@
+import {neighbourhood} from './neighbourhood';
+import {solidsIn,roomSeats,chair,pondSeat,homeDetails} from './rooms';
 import { Avatar } from './character/avatar';
 import { residentLook, residentSeed, streetLook } from '../data/residents';
+import {shopVisitors, counterDetails} from './shoppers';
 import * as THREE from 'three';
 import { asphalt, contactPatch, foundationShadows, grain, growCanopies, ripples, streetSlab, windowGlass } from './townSurfaces';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -8,7 +11,8 @@ import { CharacterConfig, GameState, OwnedVehicle, PlacedFurniture, SceneMode, S
 import { DOORSTEP_CATALOG, STREET_NPC_ROSTER, TOWN_BUILDINGS, TownBuilding } from '../data/worldData';
 import { EXTRA_FURNITURE_CATALOG, PROPERTY_CATALOG, resolveHomeBuildingId } from '../data/extendedData';
 import { TRAIN_MODELS, computeRoadRoute } from '../data/systemsData';
-import { PARK_MARKET_STALLS, SAUNDERSBY_BUILDINGS } from '../data/kindlewickSystems';
+import {alloyFace, bikeTrim, bodyTrim} from './vehicleTrim';
+import { carLot, PARK_MARKET_STALLS, SAUNDERSBY_BUILDINGS } from '../data/kindlewickSystems';
 import {
   buildCasinoInteriorScene,
   buildParkMarketStallsAndStage,
@@ -22,7 +26,7 @@ import {
   SaundersbySceneRefs,
   ScenicTrainSceneRefs,
 } from './kindlewickBuilders';
-import { buildTexturedFurnitureMesh } from './furnitureFactory';
+import { buildTexturedFurnitureMesh,createWoodGrainTexture,createFabricWeaveTexture } from './furnitureFactory';
 import { buildInteriorLayout, splitWallIntoBoxes } from './interiorLayout';
 import { isBonfireNight } from '../state/useGameStore';
 
@@ -488,8 +492,9 @@ const STATIC_BUILDING_BOXES: AABB[] = TOWN_BUILDINGS.filter(
 
 // Precise Petrol Station back kiosk + Used Car Lot sales cabin colliders (so forecourts remain open & drive/walkable!)
 STATIC_BUILDING_BOXES.push(
+  {minX:-15.69,maxX:-15.07,minZ:18.03,maxZ:19.57,name:'Pond bench'},
   { minX: -17.0, maxX: -11.0, minZ: -17.3, maxZ: -15.2, name: 'Petrol Station Kiosk' },
-  { minX: -88.8, maxX: -85.4, minZ: -4.8, maxZ: -0.5, name: "Tully's Used Car Cabin" }
+  { minX: -95.8, maxX: -92.4, minZ: 8.8, maxZ: 12.8, name: "Tully's Used Car Cabin" }
 );
 
 // Kindlewick Station main building (x=43, w=18 -> 34..52, z=-42, d=8 -> -46..-38) split cleanly into West & East Wings
@@ -523,7 +528,10 @@ TOWN_BUILDINGS.filter((b) => b.category === 'bus_stop').forEach((b) => {
 });
 
 // Victoria Park North & South Gardens Perimeter Iron Fence Segments (4 WIDE 3.6m open walk-through gates per block!)
+let lotVehicles:AABB[]=[];
 const STATIC_PROP_BOXES: AABB[] = [
+  ...PARK_MARKET_STALLS.map(({x,z})=>({minX:x-1.3,maxX:x+1.3,minZ:z-.59,maxZ:z+.59,name:'Market stall'})),
+  {minX:-15.68,maxX:-15.08,minZ:18.03,maxZ:19.57,name:'Pond bench'},
   // === VICTORIA PARK NORTH (x = -24..-4, z = 5.2..22.8) ===
   // North fence (open gate at x = -15.8..-12.2)
   { minX: -24.0, maxX: -15.8, minZ: 4.95, maxZ: 5.45, name: 'Victoria Park Fence' },
@@ -552,6 +560,8 @@ const STATIC_PROP_BOXES: AABB[] = [
   { minX: -4.45, maxX: -3.95, minZ: 32.0, maxZ: 39.8, name: 'Victoria Park South Fence' },
   { minX: -4.45, maxX: -3.95, minZ: 43.4, maxZ: 51.2, name: 'Victoria Park South Fence' },
 
+  ...[-47,-53.8,-63.8].map(z=>({minX:28.8,maxX:31.2,minZ:z-.31,maxZ:z+.31,name:'Platform bench'})),
+  {minX:-20.62,maxX:-17.8,minZ:35.12,maxZ:36.48,name:'Market pitch'},
   // North & South Park flowerbeds & benches (strictly aligned with visual meshes!)
   { minX: -19.5, maxX: -16.9, minZ: 10.45, maxZ: 11.75, name: 'Park Flowerbed' },
   { minX: -11.1, maxX: -8.5, minZ: 10.45, maxZ: 11.75, name: 'Park Flowerbed' },
@@ -569,6 +579,7 @@ const STATIC_PROP_BOXES: AABB[] = [
 ];
 
 // Dynamic runtime circle colliders for all Trees, Traffic Signal Poles, Streetlights, Park Memorial & Pond!
+let winterTree=false;
 const RUNTIME_CIRCLE_COLLIDERS: CircleCollider[] = [];
 
 function registerCircleCollider(x: number, z: number, r: number, name: string) {
@@ -710,39 +721,14 @@ export function getNearestSeat(x: number, z: number, scene: SceneMode | string, 
       { id: 'park_bench_3', label: 'Park Bench', x: -9.8, y: 0.44, z: 18.45, heading: 0, scene: 'outdoors' },
       { id: 'park_south_bench_1', label: 'South Gardens Bench', x: -17.8, y: 0.44, z: 40.0, heading: 0, scene: 'outdoors' },
       { id: 'park_south_bench_2', label: 'South Gardens Bench', x: -10.2, y: 0.44, z: 40.0, heading: 0, scene: 'outdoors' },
-      { id: 'plat_1_bench', label: 'Platform 1 Bench', x: 30.0, y: 1.05, z: -47.0, heading: Math.PI, scene: 'outdoors' },
-      { id: 'plat_2_bench', label: 'Platform 2 Bench', x: 30.0, y: 1.05, z: -53.8, heading: 0, scene: 'outdoors' }
+      { id: 'plat_1_bench', label: 'Platform 1 Bench', x: 30.0, y: 1.34, z: -47.0, heading: Math.PI, scene: 'outdoors' },
+      { id: 'plat_2_bench', label: 'Platform 2 Bench', x: 30.0, y: 1.34, z: -53.8, heading: 0, scene: 'outdoors' }
     );
   } else if (scene === 'saundersby') {
     candidates.push(
       { id: 'sb_bench_1', label: 'Seafront Bench', x: -10, y: 0.44, z: 2.05, heading: 0, scene: 'saundersby' },
       { id: 'sb_bench_2', label: 'Seafront Bench', x: 4, y: 0.44, z: 2.05, heading: 0, scene: 'saundersby' },
       { id: 'sb_bench_3', label: 'Seafront Bench', x: 20, y: 0.44, z: 2.05, heading: 0, scene: 'saundersby' }
-    );
-  } else if (scene === 'home') {
-    const activeFloor = state.currentFloor === 1 ? 1 : 0;
-    state.furniturePlaced
-      .filter(
-        (f) =>
-          f.zone === 'home' &&
-          (f.floor ?? 0) === activeFloor &&
-          (f.itemId.includes('sofa') || f.itemId.includes('chair') || f.itemId.includes('bench') || f.itemId.includes('stool'))
-      )
-      .forEach((pf) => {
-        candidates.push({
-          id: `home_seat_${pf.uid}`,
-          label: pf.itemId.includes('sofa') ? 'Sofa' : 'Chair',
-          x: pf.x,
-          y: 0.36,
-          z: pf.z,
-          heading: (pf.rotation * Math.PI) / 2,
-          scene: 'home',
-        });
-      });
-  } else if (scene === 'cafe_rosa' || scene === 'red_lion' || scene === 'tandoori' || scene === 'shop') {
-    candidates.push(
-      { id: `${scene}_seat_1`, label: scene === 'red_lion' ? 'Pub Booth' : 'Café Chair', x: -3.2, y: 0.36, z: 2.2, heading: 0, scene },
-      { id: `${scene}_seat_2`, label: scene === 'red_lion' ? 'Bar Stool' : 'Bistro Chair', x: 3.2, y: 0.36, z: 2.2, heading: 0, scene }
     );
   } else if (scene === 'casino') {
     candidates.push(
@@ -751,8 +737,15 @@ export function getNearestSeat(x: number, z: number, scene: SceneMode | string, 
     );
   }
 
+  if(scene==='outdoors'){
+    candidates.push(pondSeat,{id:'plat_3_bench',label:'Platform 3 Bench',x:30,y:1.34,z:-63.8,heading:0,scene});
+    for(const b of TOWN_BUILDINGS)if(b.category==='bus_stop'){
+      candidates.push({id:'shelter_'+b.id,label:'Bus stop bench',x:b.x-.2,z:b.z-b.d/2+.48,y:.64,heading:0,scene})
+    }
+  }
+  candidates.push(...roomSeats(scene,state));
   let best: SeatTarget | null = null;
-  let bestD = 2.85;
+  let bestD = 1.92;
   for (const s of candidates) {
     const d = Math.hypot(x - s.x, z - s.z);
     if (d < bestD) {
@@ -760,13 +753,17 @@ export function getNearestSeat(x: number, z: number, scene: SceneMode | string, 
       best = s;
     }
   }
-  return best;
+  return best?{...best,returnPos:{x,z,heading:state.playerPos.heading}}:null;
 }
 
 export function resolveSaundersbyCollision(nextX: number, nextZ: number, radius = 0.48): { x: number; z: number; hit: boolean } {
   let x = Math.max(-36, Math.min(38, nextX));
   let z = Math.max(-20, Math.min(16.2, nextZ));
   let hit = x !== nextX || z !== nextZ;
+  for (const bx of [-10,4,20]){
+    const res=resolveSingleBox(x,z,radius,{minX:bx-1,maxX:bx+1,minZ:1.64,maxZ:2.35,name:'Promenade bench'});
+    if(res.collided){x=res.x;z=res.z;hit=true}
+  }
   for (const b of SAUNDERSBY_BUILDINGS) {
     const res = resolveSingleBox(x, z, radius, {
       minX: b.x - b.w / 2 - 0.15,
@@ -803,7 +800,7 @@ export function resolveWorldCollision(
   if (x > 116) { x = 116; hit = true; hitType = 'boundary'; }
   const minZLimit = x >= 18 && x <= 58 ? -65.2 : -46.2;
   if (z < minZLimit) { z = minZLimit; hit = true; hitType = 'boundary'; }
-  if (z > 88) { z = 88; hit = true; hitType = 'boundary'; }
+  if (z > 101) { z = 101; hit = true; hitType = 'boundary'; }
 
   // Station Ticket Barrier Gate inside the open Station Archway (x = 40.8..45.2, z = -41.5)
   if (!stationGateOpen && x >= 40.5 && x <= 45.5 && z >= -42.6 && z <= -40.4) {
@@ -863,8 +860,8 @@ export function resolveWorldCollision(
   }
 
   // Solid Park Fences, Benches, Flowerbeds & Street Furniture
-  for (let i = 0; i < STATIC_PROP_BOXES.length; i++) {
-    const b = STATIC_PROP_BOXES[i];
+  for (let i = 0; i < STATIC_PROP_BOXES.length+lotVehicles.length; i++) {
+    const b = STATIC_PROP_BOXES[i] ?? lotVehicles[i-STATIC_PROP_BOXES.length];
     if (x + radius < b.minX || x - radius > b.maxX || z + radius < b.minZ || z - radius > b.maxZ) continue;
     const res = resolveSingleBox(x, z, radius, b);
     if (res.collided) {
@@ -876,6 +873,13 @@ export function resolveWorldCollision(
     }
   }
 
+  if(winterTree){
+    const dist=Math.hypot(x+14,z-41.6);
+    if(dist<radius+2.7){
+      const a=Math.atan2(z-41.6,x+14);
+      x=-14+(radius+2.7)*Math.cos(a);z=41.6+(radius+2.7)*Math.sin(a);hit=true;hitType='building';hitName='Festival tree';
+    }
+  }
   // Solid Circle Colliders (Trees, Traffic Signal Poles, Streetlights, Park Memorial & Duck Pond!)
   for (let i = 0; i < RUNTIME_CIRCLE_COLLIDERS.length; i++) {
     const c = RUNTIME_CIRCLE_COLLIDERS[i];
@@ -1091,7 +1095,7 @@ export function resolveInteriorCollision(
     const res2 = resolveOrientedRect(x, z, radius, -2.2, 0.4, 0, 1.15, 0.7);
     if (res2.collided) { x = res2.x; z = res2.z; hit = true; }
   } else if (sceneMode !== 'outdoors' && sceneMode !== 'train_cab') {
-    const resCounter = resolveOrientedRect(x, z, radius, 0, -2.1, 0, 2.85, 0.62);
+    const resCounter = resolveOrientedRect(x, z, radius, 0, -2.6, 0, 3.2, 0.575);
     if (resCounter.collided) { x = resCounter.x; z = resCounter.z; hit = true; }
   }
 
@@ -1141,7 +1145,7 @@ export function buildVehicleMesh(
     const tyre = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 16), wheelMat);
     tyre.rotation.z = Math.PI / 2;
     tyre.castShadow = true;
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width + 0.02, 12), chromeMat);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * .73, radius * .73, width + .02, 24), alloyFace());
     rim.rotation.z = Math.PI / 2;
     wg.add(tyre, rim);
     g.add(wg);
@@ -1155,9 +1159,9 @@ export function buildVehicleMesh(
     tyre.castShadow = true;
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.12, 10), chromeMat);
     hub.rotation.z = Math.PI / 2;
-    for (let s = 0; s < 4; s++) {
+    for (let s = 0; s < 8; s++) {
       const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.015, (radius - tubeR) * 1.9, 0.018), chromeMat);
-      spoke.rotation.x = (s / 4) * Math.PI;
+      spoke.rotation.x = (s / 8) * Math.PI;
       wg.add(spoke);
     }
     wg.add(tyre, hub);
@@ -1233,6 +1237,7 @@ export function buildVehicleMesh(
     lamp.rotation.x = Math.PI / 2;
     lamp.position.set(0, 0.74, 0.68);
     g.add(topTube, downTube, seatTube, fork, stay, saddle, bars, basket, crank, bell, lamp);
+    bikeTrim(g);
     addSpokedWheel(0.58, 0.35, 0.04);
     addSpokedWheel(-0.58, 0.35, 0.04);
     return g;
@@ -1592,6 +1597,7 @@ export function buildVehicleMesh(
   fPlate.position.set(0, 0.44, len / 2 + 0.16);
   const rPlate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.04), plateMat);
   rPlate.position.set(0, 0.46, -len / 2 - 0.16);
+  bodyTrim(g,bodyW,len,is4x4?.9:.68);
   g.add(fBumper, rBumper, grilleHousing, grilleBar, fPlate, rPlate);
 
   if (!isVan) {
@@ -1859,6 +1865,8 @@ export class KettleTownEngine {
   private gpsDots: THREE.Mesh[] = [];
   private trafficGroup = new THREE.Group();
   private pedestriansGroup = new THREE.Group();
+  private visitors:ReturnType<typeof shopVisitors>;
+  private streetLife:ReturnType<typeof neighbourhood>;
   private ducksGroup = new THREE.Group();
 
   private billboardSigns: Record<string, THREE.Mesh> = {};
@@ -2133,6 +2141,8 @@ export class KettleTownEngine {
     this.playerRoot.add(this.damageSmokeGroup);
 
     this.buildOutdoorsWorld();
+    this.visitors=shopVisitors(this.scene);
+    this.streetLife=neighbourhood(this.outdoorsGroup,this.ducksGroup,buildVehicleMesh('moped','#cd572f'));
     this.buildTrainWorld();
 
     // Build Scenic Coastway Train Corridor & Walkable Coastal Saundersby Town!
@@ -2208,7 +2218,7 @@ export class KettleTownEngine {
     this.isMovingFlag = isMoving;
     this.lastLivePushMs = performance.now();
     const elev = this.stateSnapshot.seatedAt
-      ? this.stateSnapshot.seatedAt.y
+      ? 0
       : getGroundElevation(x, z, this.stateSnapshot.scene);
     this.playerRoot.position.set(x, elev, z);
     this.playerRoot.rotation.y = heading;
@@ -2257,7 +2267,7 @@ export class KettleTownEngine {
             vec3 ab = uCutPlayer - uCutCam;
             float abLenSq = max(0.001, dot(ab, ab));
             float t = dot(vCutWorldPos - uCutCam, ab) / abLenSq;
-            if (t > 0.06 && t < 0.96) {
+            if (t > 0.06 && t < 0.996) {
               vec3 closest = uCutCam + ab * t;
               float distToRay = length(vCutWorldPos - closest);
               if (distToRay < uCutRadius) {
@@ -2808,6 +2818,15 @@ export class KettleTownEngine {
     addRoad(0, 55.2, 206, 5.4, 2.8);   // Riverside Boulevard (z = 55.2, south kerb cleanly north of canal at z = 59.8!)
     addRoad(-4, 71.8, 152, 5.0, 2.2);  // South River Lane (z = 71.8, north pavement starts at z = 68.2 cleanly south of canal!)
 
+    addRoad(-4,95,157,5.4,2.1);
+    for(const x of [-28,0,28])addRoad(x,83.4,5.4,23.2,1.8);
+    const quayPaint=new THREE.MeshStandardMaterial({color:0xeee7cb});
+    for(let x=-79;x<72;x+=4){
+      if(Math.abs(x)<4||Math.abs(Math.abs(x)-28)<4)continue;
+      const dash=new THREE.Mesh(new THREE.BoxGeometry(1.8,.025,.12),quayPaint);
+      dash.position.set(x,.045,95);
+      this.outdoorsGroup.add(dash);
+    }
     // North-South Connected Avenues (Flush with Riverside Blvd at z = 58.2 + Outer Westbrook & Eastgate Boulevards!)
     addRoad(-100, 14.6, 6.4, 87);     // Westbrook Outer Avenue (x = -100)
     addRoad(-70, 14.6, 6.4, 87);      // West Ring Avenue (x = -70)
@@ -4713,7 +4732,7 @@ export class KettleTownEngine {
     miniIsland.position.set(pondX - 0.45, 0.31, pondZ - 0.25);
     this.outdoorsGroup.add(pondBasin, pondRim, pond, miniIsland);
     registerCircleCollider(-14, 14, 2.05, 'Victoria Park War Memorial');
-    registerCircleCollider(pondX, pondZ, 3.3, 'Victoria Park Duck Pond');
+    registerCircleCollider(pondX, pondZ, 3.14, 'Victoria Park Duck Pond');
 
     // Shoreline reeds & cattails around pond rim
     const reedMat = new THREE.MeshStandardMaterial({ color: '#3f6212', roughness: 0.85 });
@@ -5233,6 +5252,15 @@ export class KettleTownEngine {
     this.trainGroup.add(this.trainUnitMesh);
   }
 
+  private roomSolids:THREE.Box3[]=[];
+  slideFurniture(x:number,z:number){
+    for(let pass=0;pass<3;pass++)for(const b of this.roomSolids){
+      if(x<b.min.x-.36||x>b.max.x+.36||z<b.min.z-.36||z>b.max.z+.36)continue;
+      const next=resolveSingleBox(x,z,.36,{minX:b.min.x,maxX:b.max.x,minZ:b.min.z,maxZ:b.max.z,name:'Furniture'});
+      x=next.x;z=next.z;
+    }
+    return {x,z}
+  }
   private buildDetailedFurnitureMesh(itemId: string, customColor?: string): THREE.Group {
     return buildTexturedFurnitureMesh(itemId, customColor);
   }
@@ -5285,7 +5313,10 @@ export class KettleTownEngine {
       const trimMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.72 });
       const brickLipMat = new THREE.MeshStandardMaterial({ color: '#8f4733', roughness: 0.88 });
       const frameWhite = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 });
-      const woodFloorMat = new THREE.MeshStandardMaterial({ color: '#b0804d', roughness: 0.72 });
+      const oakMap=createWoodGrainTexture('#b9885c');
+      oakMap.wrapS=oakMap.wrapT=THREE.RepeatWrapping;oakMap.repeat.set(3,4);
+      const woodFloorMat = new THREE.MeshStandardMaterial({map:oakMap,roughness:.7});
+      this.interiorGroup.add(homeDetails(layout.minX,layout.maxX,layout.minZ,layout.maxZ,state.wallPaint));
       const checkerTex = createCheckerTexture('#ede6d6', '#d8ceba', 8);
       const checkerMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: checkerTex, roughness: 0.65 });
       const bathTileTex = createCheckerTexture('#e2e8f0', '#cbd5e1', 6);
@@ -5312,7 +5343,13 @@ export class KettleTownEngine {
         else if (rm.floorType === 'grass') mat = grassMat;
         else if (rm.floorType === 'carpet') {
           const carpetHex = rm.color ? `#${rm.color.toString(16).padStart(6, '0')}` : state.floorStyle === 'floor_oak' ? '#b0804d' : '#a8a29e';
-          mat = new THREE.MeshStandardMaterial({ color: carpetHex, roughness: 0.92 });
+          mat = state.floorStyle === 'floor_oak' ? woodFloorMat : new THREE.MeshStandardMaterial({ map:createFabricWeaveTexture(carpetHex), roughness: .92 });
+          if(rw>3.1&&rd>3.3){
+            const rug=this.buildDetailedFurnitureMesh('persian_rug',activeFloor===0?'#994937':'#385f5c');
+            rug.position.set(rcx,.006,rcz);
+            rug.scale.set(Math.min(1.38,rw/3.7),.77,Math.min(1.48,rd/3.4));
+            this.interiorGroup.add(rug);
+          }
         }
         const slab = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.12, rd), mat);
         slab.position.set(rcx, -0.04, rcz);
@@ -5320,7 +5357,7 @@ export class KettleTownEngine {
         this.interiorGroup.add(slab);
 
         // Subtle plank grooves in wood hallway
-        if (rm.floorType === 'wood') {
+        if (mat === woodFloorMat) {
           const lineMat = new THREE.MeshStandardMaterial({ color: '#8f6237', roughness: 0.85 });
           for (let px = rm.minX + 0.45; px < rm.maxX - 0.2; px += 0.45) {
             const groove = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, rd - 0.1), lineMat);
@@ -5443,10 +5480,25 @@ export class KettleTownEngine {
         pane.position.set(wx, 1.95, wz);
         const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.18, 0.18), frameWhite);
         mullV.position.set(wx, 1.95, wz);
-        this.interiorGroup.add(frm, pane, mullV);
+        const sill=new THREE.Mesh(new THREE.BoxGeometry(2.4,.095,.34),woodFloorMat);
+        sill.position.set(wx,1.22,wz+.088);
+        const rail=new THREE.Mesh(new THREE.BoxGeometry(2.64,.066,.11),trimMat);
+        rail.position.set(wx,2.82,wz+.13);
+        const curtainMat=new THREE.MeshStandardMaterial({map:createFabricWeaveTexture('#648474')});
+        for(const side of [-1,1]){
+          for(let i=0;i<4;i++){
+            const drape=new THREE.Mesh(new RoundedBoxGeometry(.13,1.67,.13,2,.055),curtainMat);
+            drape.position.set(wx+side*(.836+i*.115),1.93,wz+.167+.038*(i%2));
+            this.interiorGroup.add(drape);
+          }
+        }
+        const mullH=new THREE.Mesh(new THREE.BoxGeometry(1.9,.062,.196),frameWhite);
+        mullH.position.set(wx,2.07,wz);
+        this.interiorGroup.add(frm, pane, mullV,mullH,rail,sill);
       };
       addInteriorWindow(-2.6, layout.minZ + 0.04);
-      if (!layout.hasGarden) {
+      const kitchenOnBackWall=layout.rooms.some(r=>r.id.includes('kitchen')&&r.minZ<=layout.minZ+.5&&r.maxX>1.9&&r.minX<4.5);
+      if (!layout.hasGarden && !kitchenOnBackWall) {
         addInteriorWindow(3.2, layout.minZ + 0.04);
       }
 
@@ -5570,7 +5622,7 @@ export class KettleTownEngine {
         const kRoom = layout.rooms.find((r) => r.id.includes('kitchen'));
         if (kRoom) {
           const navyMat = new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.55 });
-          const oakTopMat = new THREE.MeshStandardMaterial({ color: '#b4834c', roughness: 0.62 });
+          const oakTopMat = new THREE.MeshStandardMaterial({ map:createWoodGrainTexture('#b4834c'), roughness: 0.62 });
           const kz = kRoom.minZ + 0.58;
           const kxCenter = (kRoom.minX + kRoom.maxX) * 0.5;
           const kSpan = Math.min(4.0, kRoom.maxX - kRoom.minX - 1.5);
@@ -5592,6 +5644,32 @@ export class KettleTownEngine {
           const upperCab = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.44), navyMat);
           upperCab.position.set(kxCenter - kSpan * 0.35, 2.08, kRoom.minZ + 0.28);
           this.interiorGroup.add(cabBase, worktop, sink, washer, drum, hob, fridge, upperCab);
+          const brass=new THREE.MeshStandardMaterial({color:'#d6b175',roughness:.34,metalness:.45});
+          for(const side of [-1,1]){
+            const panel = new THREE.Mesh(new RoundedBoxGeometry(.54,.68,.045,2,.014),new THREE.MeshStandardMaterial({color:'#34556d'}));
+            panel.position.copy(upperCab.position);panel.position.x+=side*.28;panel.position.z+=.226;
+            const knob=new THREE.Mesh(new THREE.SphereGeometry(.037,8,6),brass);
+            knob.position.copy(panel.position);knob.position.x-=side*.197;knob.position.y-=.19;knob.position.z+=.042;
+            const ring=new THREE.Mesh(new THREE.TorusGeometry(.119,.012,4,20),brass);
+            ring.position.set(hob.position.x+.16*side,.981,kz+.063*side);ring.rotation.x=Math.PI/2;
+            this.interiorGroup.add(panel,knob,ring);
+          }
+          const faucet = new THREE.Mesh(new THREE.TorusGeometry(.119,.023,6,18,Math.PI),brass);
+          faucet.position.set(sink.position.x,1.079,kz-.16);faucet.rotation.y=Math.PI/2;
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(.023,.026,.18,8),brass);
+          stem.position.set(sink.position.x,1.014,kz-.28);
+          this.interiorGroup.add(faucet,stem);
+          const doors=Math.max(2,Math.floor(kSpan/.63));
+          for(let i=0;i<doors;i++){
+            const cx=kxCenter-.45+kSpan*((i+.5)/doors-.5);
+            const door=new THREE.Mesh(new THREE.BoxGeometry(kSpan/doors-.032,.69,.05),new THREE.MeshStandardMaterial({color:'#31506a'}));
+            door.position.set(cx,.46,kz+.413);
+            const pull=new THREE.Mesh(new THREE.BoxGeometry(.22,.03,.045),brass);
+            pull.position.set(cx,.7,kz+.462);this.interiorGroup.add(door,pull)
+          }
+          const handle=new THREE.Mesh(new THREE.BoxGeometry(.044,.64,.055),brass);
+          handle.position.set(fridge.position.x-.32,1.27,kz+.436);
+          this.interiorGroup.add(handle);
         }
 
         // Functional Tiled Shower Cubicle (chrome riser + showerhead + live water spray!) + Detailed Ceramic Commode!
@@ -5695,14 +5773,14 @@ export class KettleTownEngine {
           step.position.set(scx, stepH * 0.5, zPos);
           const runner = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.03, stepDepth + 0.03), stairCarpet);
           runner.position.set(scx, stepH + 0.015, zPos);
-          this.interiorGroup.add(step, runner);
+          step.userData.walkable=runner.userData.walkable=true;this.interiorGroup.add(step, runner);
         }
         // Subtle glowing stair direction marker
         const stairTagTex = createSignTexture(layout.floor === 0 ? '▲ UPSTAIRS' : '▼ DOWNSTAIRS', '#14532d', '#fef08a', false, 160, 44);
         const stairSign = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.32, 0.06), new THREE.MeshStandardMaterial({ map: stairTagTex, roughness: 0.4 }));
         stairSign.position.set(scx, 0.2, sr.maxZ + 0.28);
         stairSign.rotation.x = -Math.PI / 3;
-        this.interiorGroup.add(stairSign);
+        stairSign.userData.walkable=true;this.interiorGroup.add(stairSign);
       }
 
       // Estate Agent NPC when viewing a property from Hopkins Lettings!
@@ -5729,17 +5807,13 @@ export class KettleTownEngine {
         this.interiorGroup.add(agent);
       } else {
         // Starter mattress only on ground floor of studio if player owns no bed yet
-        const hasProperBed = state.furniturePlaced.some((f) => f.itemId === 'pine_bed' || f.itemId === 'king_canopy_bed' || f.itemId === 'double_bed');
+        const hasProperBed = state.furniturePlaced.some(f=>f.zone==='home' && /(^|_)bed$/.test(f.itemId));
         if (!hasProperBed && layout.floor === 0) {
           const bx = layout.tier === 'studio' ? -3.1 : -3.8;
           const bz = layout.tier === 'studio' ? -2.2 : -2.6;
-          const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.35, 2.1), new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.9 }));
-          mattress.position.set(bx, 0.18, bz);
-          const duvet = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.25, 1.5), new THREE.MeshStandardMaterial({ color: '#3b6d8c', roughness: 0.9 }));
-          duvet.position.set(bx, 0.26, bz + 0.3);
-          const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 0.45), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
-          pillow.position.set(bx, 0.4, bz - 0.7);
-          this.interiorGroup.add(mattress, duvet, pillow);
+          const starter=buildTexturedFurnitureMesh('pine_bed','#976444');
+          starter.position.set(bx,0,bz);starter.scale.y=.78;
+          this.interiorGroup.add(starter);
         }
 
         // Player's placed furniture for the active floor (ground floor = 0, upstairs = 1)
@@ -5811,7 +5885,7 @@ export class KettleTownEngine {
         ? createCheckerTexture('#e6f4f1', '#cceae4', 8)
         : createCheckerTexture('#f5f1e8', '#e5ded0', 8);
     } else if (mode === 'cafe_rosa') {
-      floorTex = createCheckerTexture('#efe9dc', '#c9332b', 8);
+      floorTex = createCheckerTexture('#f5e6d1', '#bf715d', 8);
     } else if (mode === 'crew_room') {
       floorTex = createCheckerTexture('#94a3b8', '#7d8a9c', 10);
     } else if (mode === 'red_lion') {
@@ -5997,9 +6071,9 @@ export class KettleTownEngine {
       // Wall-mounted readable shop/café Menu Board banner!
       const menuTitle =
         mode === 'cafe_rosa'
-          ? 'CAFÉ ROSA · ESPRESSO £2.80 · PASTRY £3.20 · FULL BREAKFAST £7.50'
+          ? 'CAFÉ ROSA · COFFEE £2.40 · CRUMPETS £2.10 · FULL BREAKFAST £7.50'
           : mode === 'red_lion'
-          ? 'THE RED LION · ALES £4.50 · SUNDAY ROAST £11 · PUB QUIZ 7PM'
+          ? 'THE RED LION · ALES £4.40 · SUNDAY ROAST £11.50 · PUB QUIZ 7PM'
           : mode === 'tandoori'
           ? 'THE TANDOORI · TIKKA MASALA £9.50 · GARLIC NAAN £2.80 · BIRYANI £10'
           : mode === 'pennyfields'
@@ -6019,8 +6093,19 @@ export class KettleTownEngine {
       // Dining / browsing tables with chairs, plates & cups
       const tableXs = [-3.4, 0, 3.4];
       tableXs.forEach((tx, ti) => {
-        const tbl = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.78, 1.2), new THREE.MeshStandardMaterial({ color: '#c89b6e' }));
-        tbl.position.set(tx, 0.39, 1.55);
+        const wood=new THREE.MeshStandardMaterial({map:createWoodGrainTexture('#b88258')});
+        const tbl=new THREE.Mesh(new THREE.BoxGeometry(1.65,.1,1.2),wood);
+        tbl.position.set(tx,.735,1.55);
+        for(const side of [-1,1]){
+          const seat=chair();seat.position.set(tx,0,1.55+side);
+          seat.rotation.y=side>0?Math.PI:0;
+          this.interiorGroup.add(seat);
+          for(const j of [-1,1]){
+            const leg=new THREE.Mesh(new THREE.BoxGeometry(.09,.7,.09),wood);
+            leg.position.set(tx+.69*j,.35,1.55+.46*side);
+            this.interiorGroup.add(leg)
+          }
+        }
         tbl.castShadow = true;
         this.interiorGroup.add(tbl);
         // Plate & mug on table
@@ -6030,59 +6115,9 @@ export class KettleTownEngine {
         mug.position.set(tx + 0.32, 0.87, 1.55);
         this.interiorGroup.add(plate, mug);
 
-        // Seated eating/chatting NPC customers at left & right tables
-        if (ti === 0 || ti === 2) {
-          const diner = this.resident({
-            name: ti === 0 ? 'Arthur' : 'Priya',
-            pronouns: 'they/them',
-            skinColor: ti === 0 ? '#f2c7a0' : '#a87049',
-            height: 'Average',
-            hairColor: ti === 0 ? '#9ca3af' : '#1f2937',
-            hairStyle: ti === 0 ? 'Short' : 'Long',
-            facialHair: 'None',
-            glasses: ti === 0 ? 'Round' : 'None',
-            topStyle: 'Jumper',
-            topColor: ti === 0 ? '#2563eb' : '#9d174d',
-            topPattern: 'Plain',
-            bottomColor: '#1e293b',
-            shoeColor: '#111827',
-            hatStyle: 'None',
-            hatColor: '#111827',
-          }, 'sit');
-          diner.position.set(tx, 0.09, 0.75);
-          this.interiorGroup.add(diner);
-        }
       });
 
-      // Queuing customer at counter with floating white order-bubble indicator
-      if (mode === 'cafe_rosa' || mode === 'red_lion' || mode === 'tandoori' || mode === 'pennyfields') {
-        const queuer = this.resident({
-          name: 'Customer',
-          pronouns: 'they/them',
-          skinColor: '#e6b89c',
-          height: 'Average',
-          hairColor: '#5c3a21',
-          hairStyle: 'Curly',
-          facialHair: 'None',
-          glasses: 'None',
-          topStyle: 'Hoodie',
-          topColor: '#0d9488',
-          topPattern: 'Plain',
-          bottomColor: '#334155',
-          shoeColor: '#111827',
-          hatStyle: 'None',
-          hatColor: '#111827',
-        });
-        queuer.position.set(-1.6, 0, -1.45);
-        queuer.rotation.y = Math.PI;
-        const bubble = new THREE.Mesh(
-          new THREE.SphereGeometry(0.24, 10, 10),
-          new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fef9c3', emissiveIntensity: 0.45 })
-        );
-        bubble.scale.set(1.3, 0.85, 0.5);
-        bubble.position.set(-1.6, 2.25, -1.45);
-        this.interiorGroup.add(queuer, bubble);
-      }
+      counterDetails(this.interiorGroup,roomW,roomD);
 
       const npcColor = mode === 'cafe_rosa' ? '#b91c1c' : mode === 'pennyfields' ? '#166534' : mode === 'hutch_hay' ? '#4d7c0f' : '#1e3a5f';
       const npc = this.resident({
@@ -6151,9 +6186,15 @@ export class KettleTownEngine {
       if (intSig !== this.lastInteriorSignature || prevDec !== decoratingMode) {
         this.lastInteriorSignature = intSig;
         this.rebuildInteriorScene(state);
+        this.roomSolids=solidsIn(this.interiorGroup,this.playerRoot);
+        for(const o of this.interiorGroup.children){
+          if(o!==this.playerRoot&&!(o instanceof Avatar))this.applyCutawayToGroup(o);
+        }
       }
     }
 
+    // A cached room still needs the player reparented after every visit.
+    if(isInterior&&this.playerRoot.parent!==this.interiorGroup)this.interiorGroup.add(this.playerRoot);
     const charSig = JSON.stringify(state.character);
     if (charSig !== this.lastCharSignature) {
       this.lastCharSignature = charSig;
@@ -6166,7 +6207,8 @@ export class KettleTownEngine {
     }
 
     const activeVeh = state.ownedVehicles.find((v) => v.id === state.activeVehicleId);
-    const vehColor =
+    const hiredCab=state.activeShift?.jobId==='kettle_cabs';
+    const vehColor = hiredCab?'#253e49':
       state.vehicleMode === 'bus'
         ? '#c81e1e'
         : state.vehicleMode === 'van'
@@ -6178,7 +6220,7 @@ export class KettleTownEngine {
       if (this.playerVehicleMesh) this.playerRoot.remove(this.playerVehicleMesh);
       this.playerVehicleMesh = null;
       if (state.vehicleMode !== 'foot' && state.vehicleMode !== 'train') {
-        this.playerVehicleMesh = buildVehicleMesh(state.vehicleMode, vehColor, activeVeh?.modelId);
+        this.playerVehicleMesh = buildVehicleMesh(hiredCab?'taxi':state.vehicleMode, vehColor, activeVeh?.modelId);
         this.playerRoot.add(this.playerVehicleMesh);
       }
     }
@@ -6190,13 +6232,7 @@ export class KettleTownEngine {
       this.playerCharMesh.visible = !inActiveTaxiRide && (state.vehicleMode === 'foot' || isOpenTwoWheeler);
       let seatOffsetY = 0;
       if (state.seatedAt) {
-        if (state.seatedAt.id.includes('toilet')) {
-          seatOffsetY = 0.06; // Seated cleanly ON top of the ceramic commode seat ring!
-        } else if (state.seatedAt.scene === 'outdoors' || state.seatedAt.scene === 'saundersby') {
-          seatOffsetY = 0.15; // Seated cleanly ON top of the wooden park bench slats!
-        } else {
-          seatOffsetY = 0.04; // Seated cleanly on home sofa/chair
-        }
+        seatOffsetY = state.seatedAt.y - .36;
       } else if (isOpenTwoWheeler) {
         seatOffsetY = 0.28;
       }
@@ -6216,11 +6252,11 @@ export class KettleTownEngine {
 
     // Only overwrite live 60 FPS transform if the live loop isn't actively driving/walking or on scene jump/teleport
     const distFromLive = Math.hypot(state.playerPos.x - this.livePlayerX, state.playerPos.z - this.livePlayerZ);
-    if (performance.now() - this.lastLivePushMs > 180 || distFromLive > 4.0) {
+    if (state.seatedAt || isInterior && !this.isMovingFlag || performance.now() - this.lastLivePushMs > 180 || distFromLive > 4.0) {
       this.livePlayerX = state.playerPos.x;
       this.livePlayerZ = state.playerPos.z;
       this.livePlayerHeading = state.playerPos.heading;
-      const elevY = getGroundElevation(state.playerPos.x, state.playerPos.z, state.scene);
+      const elevY = state.seatedAt ? 0 : getGroundElevation(state.playerPos.x, state.playerPos.z, state.scene);
       this.playerRoot.position.set(state.playerPos.x, elevY, state.playerPos.z);
       this.playerRoot.rotation.y = state.playerPos.heading;
     }
@@ -6245,6 +6281,11 @@ export class KettleTownEngine {
       const usedSig = usedCars.map((c) => `${c.id}:${c.sold ? 1 : 0}:${c.askingPrice}`).join('|');
       if (usedSig !== this.lastUsedCarSig) {
         this.lastUsedCarSig = usedSig;
+        lotVehicles=usedCars.filter(c=>!c.sold).map(c=>{
+          const [ox,oz]=carLot.slots[c.slotIndex%carLot.slots.length];
+          const x=carLot.x+ox,z=carLot.z+oz,l=c.category==='van'?2.35:2.03;
+          return {minX:x-1,maxX:x+1,minZ:z-l,maxZ:z+l,name:c.name}
+        });
         populateUsedCarLotMesh(this.usedCarLotGroup, usedCars, (t, col, mid) => buildVehicleMesh(t, col, mid));
       }
       const homeBuildingId = resolveHomeBuildingId(state.currentHomeId);
@@ -6550,8 +6591,8 @@ export class KettleTownEngine {
       state.scene === 'saundersby';
     const isInterior = !isOutdoorsLike;
     if (isInterior) {
-      (this.scene.background as THREE.Color).set(state.scene === 'casino' ? '#160b1f' : '#322922');
-      (this.scene.fog as THREE.FogExp2).color.set(state.scene === 'casino' ? '#160b1f' : '#322922');
+      (this.scene.background as THREE.Color).set(state.scene === 'casino' ? '#160b1f' : '#1b302e');
+      (this.scene.fog as THREE.FogExp2).color.set(state.scene === 'casino' ? '#160b1f' : '#1b302e');
       (this.scene.fog as THREE.FogExp2).density = 0.0005;
       const powerOn = state.scene !== 'home' || state.hasDirectDebitElectric || state.electricMeter > 0;
       const lightsMul = state.scene === 'home' && !state.lightsOn ? 0.45 : 1.0;
@@ -6772,7 +6813,7 @@ export class KettleTownEngine {
     const showSnow = state.weather === 'Snowy';
     this.snowCapMeshes.forEach((s) => (s.visible = showSnow));
 
-    this.xmasGroup.visible = state.season === 'Winter' || state.festiveOverride === 'christmas';
+    winterTree=this.xmasGroup.visible = state.season === 'Winter' || state.festiveOverride === 'christmas';
     this.summerGroup.visible = state.season === 'Summer';
     this.autumnGroup.visible = state.season === 'Autumn' || state.festiveOverride === 'halloween' || state.festiveOverride === 'bonfire';
     this.springGroup.visible = state.season === 'Spring' || state.festiveOverride === 'easter';
@@ -6863,7 +6904,7 @@ export class KettleTownEngine {
       let hDiff = state.activeTaxi.cabHeading - this.taxiVisualHeading;
       while (hDiff > Math.PI) hDiff -= Math.PI * 2;
       while (hDiff < -Math.PI) hDiff += Math.PI * 2;
-      this.taxiVisualHeading += hDiff * Math.min(1, dt * 8.5);
+      this.taxiVisualHeading += hDiff * (1 - Math.exp(-9 * dt));
       this.taxiMesh.position.set(this.taxiVisualX, 0.14, this.taxiVisualZ);
       this.taxiMesh.rotation.y = this.taxiVisualHeading;
     }
@@ -6902,9 +6943,10 @@ export class KettleTownEngine {
       effectiveYaw = -Math.PI / 5;
     } else if (state.scene === 'scenic_train' && this.scenicTrainRefs) {
       const prog = Math.max(0, Math.min(1, state.scenicTrain?.progress ?? 0));
-      const travelDir = state.scenicTrain?.to === 'kindlewick' ? 1 - prog : prog;
+      const eased=prog-Math.sin(prog*2*Math.PI)/ (2*Math.PI)*.85;
+      const travelDir = state.scenicTrain?.to === 'kindlewick' ? 1 - eased : eased;
       this.scenicTrainRefs.scrollGroup.position.x = -travelDir * 365;
-      this.scenicTrainRefs.oceanMesh.position.y = -0.22 + Math.sin(nowSec * 1.9) * 0.07;
+      this.scenicTrainRefs.oceanMesh.position.y = -.012 + Math.sin(nowSec * 1.9) * .012;
 
       // Lower & flash level-crossing barriers as train passes x = 325 (travelDir ~ 0.78..0.96)
       const nearCrossing = travelDir > 0.72 && travelDir < 0.96;
@@ -6927,8 +6969,8 @@ export class KettleTownEngine {
 
       if (state.scenicTrain?.viewMode === 'inside') {
         // Warm cozy Inside-Carriage Panoramic Window View!
-        this.camTarget.set(0, 1.62, 10);
-        this.camera.position.set(0, 2.02, -4.6);
+        this.camTarget.set(.26*Math.sin(prog*6.28), 1.25, 10);
+        this.camera.position.set(.05*Math.sin(nowSec*1.2), 2.08+.012*Math.sin(nowSec*6), -1.87);
         this.camera.zoom = 3.1;
         this.camera.lookAt(this.camTarget);
         this.camera.updateProjectionMatrix();
@@ -6957,11 +6999,12 @@ export class KettleTownEngine {
       this.camTarget.z = THREE.MathUtils.damp(this.camTarget.z, _v1.z, 8, dt);
       this.camera.zoom = THREE.MathUtils.damp(this.camera.zoom, 1.16 * this.currentZoom, 5, dt);
     } else if (state.scene !== 'outdoors') {
-      _v1.set(this.livePlayerX * 0.35, 0.8, this.livePlayerZ * 0.35);
+      _v1.set(this.livePlayerX * 0.78, 0.86, this.livePlayerZ * 0.78);
       this.camTarget.x = THREE.MathUtils.damp(this.camTarget.x, _v1.x, 6, dt);
       this.camTarget.y = THREE.MathUtils.damp(this.camTarget.y, _v1.y, 6, dt);
       this.camTarget.z = THREE.MathUtils.damp(this.camTarget.z, _v1.z, 6, dt);
-      this.camera.zoom = 1.44 * this.currentZoom;
+      if (this.camTarget.distanceToSquared(_v1) > 60) this.camTarget.copy(_v1);
+      this.camera.zoom = (state.scene === 'home' ? 2.18 : 1.93) * this.currentZoom;
     } else {
       const inTaxi = state.activeTaxi?.phase === 'in_ride';
       const followX = inTaxi ? this.taxiVisualX : this.livePlayerX;
@@ -6976,7 +7019,7 @@ export class KettleTownEngine {
         let dDiff = desiredDriveYaw - this.driveYaw;
         while (dDiff > Math.PI) dDiff -= Math.PI * 2;
         while (dDiff < -Math.PI) dDiff += Math.PI * 2;
-        this.driveYaw += dDiff * Math.min(1, dt * 3.1);
+        this.driveYaw += dDiff * (1 - Math.exp(-(inTaxi ? 2.9 : 3.5) * dt));
       }
 
       // Blend smoothly between isometric yaw and car-centric driving yaw
@@ -6987,7 +7030,7 @@ export class KettleTownEngine {
       effectiveElev = THREE.MathUtils.lerp(34, 24.5, this.driveCamBlend);
 
       // Speed-based forward look-ahead ahead of vehicle bumper
-      const speedNorm = inTaxi ? 0.55 : Math.min(1.0, Math.abs(this.liveSpeedMph) / 36);
+      const speedNorm = inTaxi ? 0.26 : Math.min(1.0, Math.abs(this.liveSpeedMph) / 36);
       const targetLookAhead = isDrivingVehicle ? 2.4 + speedNorm * 4.8 : 0;
       this.driveLookAheadX = THREE.MathUtils.damp(this.driveLookAheadX, Math.sin(vehHeading) * targetLookAhead, 4.2, dt);
       this.driveLookAheadZ = THREE.MathUtils.damp(this.driveLookAheadZ, Math.cos(vehHeading) * targetLookAhead, 4.2, dt);
@@ -7031,7 +7074,11 @@ export class KettleTownEngine {
     const usePerspective = state.settings.perspective !== false &&
       (state.scene === 'outdoors' || state.scene === 'saundersby');
     this.activeCamera = this.camera;
-    if (usePerspective) {
+    if (state.scene === 'scenic_train' && state.scenicTrain?.viewMode === 'inside') {
+      this.perspective.position.copy(this.camera.position);
+      this.perspective.lookAt(this.camTarget);
+      this.activeCamera = this.perspective;
+    } else if (usePerspective) {
       const driving = this.driveCamBlend;
       const title = state.phase === 'title' || state.phase === 'loading';
       const zoom = this.currentZoom * THREE.MathUtils.clamp(Math.sqrt(this.perspective.aspect), 0.78, 1.16);
@@ -7086,7 +7133,9 @@ export class KettleTownEngine {
       const targetRadius = occluded ? 3.8 : 0.0;
       this.cutawayUniforms.uCutRadius.value = THREE.MathUtils.damp(this.cutawayUniforms.uCutRadius.value, targetRadius, occluded ? 9.0 : 6.5, dt);
     } else {
-      this.cutawayUniforms.uCutRadius.value = 0.0;
+      this.cutawayUniforms.uCutPlayer.value.set(this.livePlayerX,1.03,this.livePlayerZ);
+      this.cutawayUniforms.uCutCam.value.copy(this.activeCamera.position);
+      this.cutawayUniforms.uCutRadius.value=this.interiorGroup.visible?1.14:0;
     }
 
     // 4. Animate Outdoor House Christmas Lights (auto-lit at dusk/night when enabled!)
@@ -7160,14 +7209,19 @@ export class KettleTownEngine {
       const mode = state.seatedAt ? 'sit' : state.vehicleMode !== 'foot' ? 'ride'
         : this.isMovingFlag ? (this.running ? 'run' : 'walk') : 'idle';
       this.playerCharMesh.animate(dt, mode, this.livePlayerHeading);
+      this.playerCharMesh.perform(state.gesture,Date.now());
     }
 
+    this.visitors(state,dt);
     // Idle merchants and seated customers keep breathing and blinking.
     // Skip invisible interiors and unloaded districts.
     for (const [resident, pose] of this.residents) {
       let node: THREE.Object3D | null = resident;
       while (node && node.visible && node !== this.scene) node = node.parent;
-      if (node === this.scene) resident.animate(dt, pose, resident.rotation.y);
+      if (node === this.scene) {
+        resident.animate(dt, pose, resident.rotation.y);
+        if(pose==='sit')resident.perform({action:resident.position.x<0?'drink':'eat',started:0},(nowSec*1000+(resident.position.x<0?3600:0))%10200);
+      }
     }
 
     // 6. Animate Functional Home Fireplace Flames, Sparks & Warm Glow + Live Shower Spray!
@@ -7306,10 +7360,7 @@ export class KettleTownEngine {
       if (this.parkPondMesh) {
         this.parkPondMesh.position.y = 0.25 + Math.sin(nowSec * 2.1) * 0.006;
       }
-      this.ducksGroup.children.forEach((d, idx) => {
-        d.position.y = 0.33 + Math.sin(nowSec * 2.8 + idx * 1.3) * 0.025;
-        d.rotation.y += dt * 0.25;
-      });
+      this.streetLife(state,nowSec,dt);
 
       // 14 Animated City-Wide Pigeons: pecking on paths, scattering into flight when player approaches!
       for (let pi = 0; pi < this.pigeons.length; pi++) {

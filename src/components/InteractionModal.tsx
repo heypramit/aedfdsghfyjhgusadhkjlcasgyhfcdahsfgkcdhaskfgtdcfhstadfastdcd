@@ -1,3 +1,8 @@
+import {depleted} from '../state/dailyLife';
+import {wages} from '../state/work';
+import {JOB_DEFINITIONS} from '../data/worldData';
+import {feedDucks} from '../engine/rooms';
+import {servings,eat,cook,recipes} from '../state/dailyLife';
 import { saveOutfit, shopLook, wearOutfit } from '../data/character';
 import React, { useState } from 'react';
 import {
@@ -119,6 +124,8 @@ interface InteractionModalProps {
   spawnVehicleNow: (modelId: string, colorIdx?: number, free?: boolean, taxUpfront?: boolean) => boolean;
   onOpenPhoneApp: (appId: string) => void;
   onOpenMirrorOrWardrobe: (mode: 'mirror' | 'wardrobe') => void;
+  onScenicTrip: () => void;
+  onSkipWorkHours:(hours:number)=>void;
   onStartDrivingShift: (jobId: 'swift_parcels' | 'kettleby_buses') => void;
   onEnterTrainCab: () => void;
   onEnterCrewRoom?: () => void;
@@ -147,7 +154,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
   spawnVehicleNow,
   onOpenPhoneApp,
   onOpenMirrorOrWardrobe,
-  onStartDrivingShift,
+  onScenicTrip,onSkipWorkHours,onStartDrivingShift,
   onEnterTrainCab,
   onEnterCrewRoom,
   onBoardX7ToMums,
@@ -193,7 +200,23 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
 
   if (!modal) return null;
 
+  const specials = (meals: [string,number,number,number,boolean?][]) => <div className="grid grid-cols-2 gap-2">
+    {meals.map(([name,price,food,energy,drink])=><button key={name}
+      className="p-3 border border-stone-300 bg-white rounded-xl text-left hover:border-emerald-900 cursor-pointer"
+      onClick={()=>{
+        if(!adjustMoney(-price,name))return;
+        updateState(s=>({...s,energy:Math.min(100,s.energy+energy),hunger:Math.min(100,s.hunger+food),gesture:{action:drink?'drink':'eat',started:Date.now()}}));
+        triggerGoal('treat_yourself');
+        onClose();
+        pushToast(name+' · +'+food+' food · +'+energy+' energy','green',drink?'☕':'🍽️');
+      }}>
+      <b>{name}</b><div className="font-bold text-emerald-800 text-xs">{formatGBP(price)} · +{food} food · +{energy} energy</div>
+    </button>)}
+  </div>;
+
   const checkWorkEligibility = (requireDrivingLicence = false): boolean => {
+    if(depleted(state)){pushToast('Eat from your fridge or sleep before starting a shift.','red');return false}
+    if(state.activeShift||state.activeScranGig||state.activeTaxi){pushToast('Finish your current trip first.','red');return false}
     if (state.sandbox.freeShopping) return true;
     if (!state.idWallet.pan.issued) {
       pushToast('PAN Card required to work paid shifts! Open ID Wallet to get your PAN.', 'red', '🪪');
@@ -214,7 +237,10 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
     if (!activeWorkMinigame) return;
     const { jobId, kind, title, basePay } = activeWorkMinigame;
     const effectiveStars = state.sandbox.always5Star ? 5 : res.stars;
-    const totalPay = Math.round((basePay + res.tips) * 100) / 100;
+    if(!res.served){setActiveWorkMinigame(null);pushToast('No orders completed. Try another shift.','charcoal');return}
+    const totalPay=wages(state,jobId,basePay,res.served,res.tips);
+    const complete=res.served>=5;
+    onSkipWorkHours((kind==='business_counter'?2:3)*Math.min(1,res.served/5));
 
     if (kind === 'business_counter') {
       soundEngine.playCashRegister();
@@ -222,7 +248,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
         prev.business
           ? {
               ...prev,
-              hour: (prev.hour + 2) % 24,
+
               energy: prev.sandbox.infiniteEnergy ? 100 : Math.max(5, prev.energy - 18),
               hunger: prev.sandbox.infiniteEnergy ? 100 : Math.max(5, prev.hunger - 14),
               skills: { ...prev.skills, business: Math.min(100, prev.skills.business + 5) },
@@ -249,7 +275,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
     adjustMoney(totalPay, `Shift pay: ${title}`);
     updateState((prev) => {
       const jp = prev.jobs[jobId] || { id: jobId, shiftsDone: 0, rankIndex: 0, hired: true, workedTodayCount: 0, totalEarned: 0 };
-      const shiftsDone = jp.shiftsDone + 1;
+      const shiftsDone = jp.shiftsDone + Number(complete);
       const rankIndex = shiftsDone >= 5 ? 2 : shiftsDone >= 2 ? 1 : 0;
       const nextSkills = { ...prev.skills };
       if (kind === 'cafe_rosa' || kind === 'tandoori' || kind === 'red_lion') {
@@ -260,9 +286,9 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
       }
       return {
         ...prev,
-        hour: (prev.hour + 3) % 24,
-        energy: prev.sandbox.infiniteEnergy ? 100 : Math.max(5, prev.energy - 22),
-        hunger: prev.sandbox.infiniteEnergy ? 100 : Math.max(5, prev.hunger - 18),
+
+        energy: prev.sandbox.infiniteEnergy ? 100 : Math.max(0, prev.energy - res.served*2.3),
+        hunger: prev.sandbox.infiniteEnergy ? 100 : Math.max(0, prev.hunger - res.served*1.1),
         creditScore: Math.min(999, prev.creditScore + (effectiveStars >= 5 ? 4 : 2)),
         skills: nextSkills,
         jobs: {
@@ -280,6 +306,10 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
     });
     pushToast(`${title} complete (${effectiveStars}★)! Earned ${formatGBP(totalPay)} (${res.summary}).`, 'green', '💷');
     if (effectiveStars >= 5) triggerGoal('top_marks');
+    if(complete&&[1,4].includes(state.jobs[jobId]?.shiftsDone)){
+      const job=JOB_DEFINITIONS.find(job=>job.id===jobId);
+      if(job)pushToast('Promoted to '+job.ranks[state.jobs[jobId].rankIndex+1]+' · pay rise on your next shift','green','★');
+    }
     setActiveWorkMinigame(null);
     onClose();
   };
@@ -288,6 +318,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
   if (activeWorkMinigame) {
     return (
       <JobMinigameModal
+        hour={state.hour} onLine={ids=>updateState(s=>({...s,serviceLine:ids}))}
         kind={activeWorkMinigame.kind}
         title={activeWorkMinigame.title}
         subtitle={activeWorkMinigame.subtitle}
@@ -309,7 +340,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
               {!state.hasKeys ? (
                 <div className="bg-[#fef3c7] border border-[#f59e0b]/40 rounded-2xl p-4 space-y-3">
                   <p className="font-bold text-[#92400e]">
-                    &ldquo;Morning! You must be {state.character.name} for 13 Kindlewick. Here are your keys — rent is £85 every Monday, and don&apos;t forget your electric key meter by the front door!&rdquo;
+                    &ldquo;Morning! You must be {state.character.name} for 13 Kindlewick. Here are your keys — rent is £72 every Monday, and don&apos;t forget your electric key meter by the front door!&rdquo;
                   </p>
                   <button
                     onClick={() => {
@@ -432,48 +463,25 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-[#525b66]">Cook on the hob</p>
-                {state.recipesUnlocked.map((rec) => (
-                  <button
-                    key={rec}
-                    onClick={() => {
-                      if (!state.hasDirectDebitElectric && state.electricMeter < 0.18 && !state.sandbox.noRentOrPowerCuts) {
-                        pushToast('No credit on the electric meter! Top up at the Corner Shop or Post Office.', 'red', '⚡');
-                        return;
-                      }
-                      soundEngine.playKettleBoil();
-                      updateState((prev) => ({
-                        ...prev,
-                        hunger: Math.min(100, prev.hunger + 45),
-                        energy: Math.min(100, prev.energy + 12),
-                        electricMeter: prev.hasDirectDebitElectric ? prev.electricMeter : Math.max(0, Math.round((prev.electricMeter - 0.18) * 100) / 100),
-                      }));
-                      pushToast(`Cooked ${rec}! Warm and filling.`, 'green', '🍳');
-                      onClose();
-                    }}
-                    className="w-full p-3 rounded-xl bg-white border border-[#d6cfc0] hover:border-[#22543d] flex items-center justify-between cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Utensils className="w-4 h-4 text-[#0f766e]" />
-                      <span className="font-bold text-[#1a1f24]">{rec}</span>
-                    </div>
-                    <span className="text-xs font-bold text-[#22543d]">+45 food · +12 energy</span>
-                  </button>
-                ))}
-              </div>
-
-              <button
-                onClick={() => {
-                  soundEngine.playKettleBoil();
-                  updateState((prev) => ({ ...prev, energy: Math.min(100, prev.energy + 8), hunger: Math.min(100, prev.hunger + 10) }));
-                  pushToast('Put the kettle on for a proper Yorkshire brew!', 'green', '☕');
-                  onClose();
-                }}
-                className="w-full py-2.5 rounded-xl bg-[#22543d] text-white font-bold cursor-pointer"
-              >
-                Put the kettle on (Free cuppa)
-              </button>
+              <p className="text-xs font-extrabold uppercase tracking-wide">Ready to eat</p>
+              {Object.entries(servings(state)).filter(([key])=>state.fridgeStock[key]>0).map(([key,item])=>
+                <button key={key} className="text-left w-full bg-emerald-900 text-white p-3 rounded-xl" onClick={()=>{
+                  updateState(prev=>eat(prev,key));onClose();pushToast(key+' · one serving','green',item.drink?'☕':'🍽️');
+                }}><b>{item.drink?'Drink':'Eat'} {key} · ×{state.fridgeStock[key]}</b><br/>+{Math.round(item.hunger)} food · +{Math.round(item.energy)} energy</button>)}
+              <p className="text-xs text-slate-600">Order takeaway or groceries in Scran. Cooking uses one of each ingredient and saves a portion in the fridge.</p>
+              <div className="space-y-2">{recipes.map(([name,needs,food,energy],i)=>
+                <button key={name} disabled={needs.some(n=>!state.fridgeStock[n])}
+                className="w-full text-left bg-white p-3 border rounded-xl border-stone-300 disabled:opacity-65 enabled:hover:border-emerald-800"
+                onClick={()=>{
+                  if(!state.hasDirectDebitElectric&&state.electricMeter<.18&&!state.sandbox.noRentOrPowerCuts){pushToast('Top up the electricity meter first.','red');return;}
+                  soundEngine.playKettleBoil(); updateState(prev=>cook(prev,i));pushToast(name+' is ready in the fridge.','green','🍳');
+                }}>
+                  <b>Cook {name} · +{food} food, +{energy} energy</b><br/>
+                  {needs.map(n=><span key={n} className={'mr-2 text-xs '+(state.fridgeStock[n]?'text-emerald-800':'text-red-800')}>{state.fridgeStock[n]?'✓ ':'Need '}{n}</span>)}
+                </button>)}</div>
+              <button className="w-full py-2.5 rounded-xl bg-stone-200 font-semibold" onClick={()=>{
+                soundEngine.playKettleBoil(); updateState(prev=>({...prev,gesture:{action:'drink',started:Date.now()},stress:Math.max(0,prev.stress-2)}));onClose();
+              }}>Put the kettle on · relax</button>
             </div>
           </>
         )}
@@ -732,11 +740,12 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                         if (!adjustMoney(-item.price, `Café Rosa: ${item.name}`)) return;
                         updateState((prev) => ({
                           ...prev,
+                          gesture:{action:['coffee','tea','oat_latte'].includes(item.id)?'drink':'eat',started:Date.now()},
                           energy: Math.min(100, prev.energy + item.energy),
                           hunger: Math.min(100, prev.hunger + item.hunger),
                         }));
                         triggerGoal('treat_yourself');
-                        pushToast(`Enjoyed ${item.name} at Café Rosa!`, 'green', '☕');
+                        onClose();pushToast(`Enjoyed ${item.name} at Café Rosa!`, 'green', '☕');
                       }}
                       className="w-full p-3 rounded-xl bg-white border border-[#d6cfc0] hover:border-[#b91c1c] flex items-center justify-between cursor-pointer"
                     >
@@ -810,13 +819,14 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                 </div>
               ) : (
                 <>
+                  {specials([['Steak & ale pie',7.9,67,32],['Pea & mint soup',3.4,32,14],['Fish & chips',8.5,73,34],['Elderflower pressé',2.2,9,11,true]])}
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       onClick={() => {
                         if (!adjustMoney(-4.4, 'Red Lion Pint')) return;
-                        updateState((prev) => ({ ...prev, energy: Math.min(100, prev.energy + 10), nightsOutCount: prev.nightsOutCount + 1 }));
+                        updateState((prev) => ({ ...prev, gesture:{action:'drink',started:Date.now()}, energy: Math.min(100, prev.energy + 10), nightsOutCount: prev.nightsOutCount + 1 }));
                         triggerGoal('treat_yourself');
-                        pushToast('A crisp pint of Kindlewick Bitter by the fireplace.', 'green', '🍺');
+                        onClose();pushToast('A crisp pint of Kindlewick Bitter by the fireplace.', 'green', '🍺');
                       }}
                       className="p-3 rounded-xl bg-white border border-[#d6cfc0] text-left cursor-pointer"
                     >
@@ -826,9 +836,9 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                     <button
                       onClick={() => {
                         if (!adjustMoney(-11.5, 'Red Lion Sunday Roast')) return;
-                        updateState((prev) => ({ ...prev, hunger: 100, energy: Math.min(100, prev.energy + 25) }));
+                        updateState((prev) => ({ ...prev, gesture:{action:'eat',started:Date.now()}, hunger: 100, energy: Math.min(100, prev.energy + 25) }));
                         triggerGoal('treat_yourself');
-                        pushToast('Proper roast dinner with Yorkshire pudding!', 'green', '🍽️');
+                        onClose();pushToast('Proper roast dinner with Yorkshire pudding!', 'green', '🍽️');
                       }}
                       className="p-3 rounded-xl bg-white border border-[#d6cfc0] text-left cursor-pointer"
                     >
@@ -873,14 +883,15 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
           <>
             <Header title="Kindlewick Tandoori" subtitle="Nasreen · Thursday Curry Club" color="#7f1d1d" onClose={onClose} />
             <div className="p-5 space-y-3 text-sm">
+              {specials([['Vegetable samosas',3.5,31,13],['Mango lassi',2.75,14,12,true],['Chana masala',6.2,58,25],['Lamb biryani',10,81,37]])}
               <button
                 onClick={() => {
                   const isThu = getDayOfWeek(state.day) === 3;
                   const price = isThu ? 9.5 : 12.5;
                   if (!adjustMoney(-price, 'Kindlewick Tandoori Meal')) return;
-                  updateState((prev) => ({ ...prev, hunger: 100, energy: Math.min(100, prev.energy + 28) }));
+                  updateState((prev) => ({ ...prev, gesture:{action:'eat',started:Date.now()}, hunger: 100, energy: Math.min(100, prev.energy + 28) }));
                   triggerGoal('treat_yourself');
-                  pushToast(isThu ? 'Thursday Curry Club special! Unreal tikka masala.' : 'Sizzling biryani and garlic naan!', 'green', '🍛');
+                  onClose();pushToast(isThu ? 'Thursday Curry Club special! Unreal tikka masala.' : 'Sizzling biryani and garlic naan!', 'green', '🍛');
                 }}
                 className="w-full p-3.5 rounded-xl bg-white border border-[#d6cfc0] flex items-center justify-between font-bold cursor-pointer"
               >
@@ -1007,9 +1018,9 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                   <button
                     onClick={() => {
                       if (!adjustMoney(-3.2, "Rosie's Bake of the Day")) return;
-                      updateState((prev) => ({ ...prev, hunger: Math.min(100, prev.hunger + 40), energy: Math.min(100, prev.energy + 15) }));
+                      updateState((prev) => ({ ...prev, gesture:{action:'eat',started:Date.now()}, hunger: Math.min(100, prev.hunger + 40), energy: Math.min(100, prev.energy + 15) }));
                       triggerGoal('treat_yourself');
-                      pushToast("Warm seasonal pastry straight out of Rosie's oven!", 'green', '🥐');
+                      onClose();pushToast("Warm seasonal pastry straight out of Rosie's oven!", 'green', '🥐');
                     }}
                     className="w-full p-3.5 rounded-xl bg-white border border-[#d6cfc0] flex justify-between font-bold cursor-pointer"
                   >
@@ -1024,9 +1035,9 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                       const isFri = getDayOfWeek(state.day) === 4;
                       const cost = isFri ? 6.5 : 8.2;
                       if (!adjustMoney(-cost, 'The Golden Plaice Fish & Chips')) return;
-                      updateState((prev) => ({ ...prev, hunger: 100, energy: Math.min(100, prev.energy + 22) }));
+                      updateState((prev) => ({ ...prev, gesture:{action:'eat',started:Date.now()}, hunger: 100, energy: Math.min(100, prev.energy + 22) }));
                       triggerGoal('treat_yourself');
-                      pushToast(isFri ? 'Fish Friday special with salt & vinegar!' : 'Proper cod & chips wrapped in paper!', 'green', '🐟');
+                      onClose();pushToast(isFri ? 'Fish Friday special with salt & vinegar!' : 'Proper cod & chips wrapped in paper!', 'green', '🐟');
                     }}
                     className="w-full p-3.5 rounded-xl bg-white border border-[#d6cfc0] flex justify-between font-bold cursor-pointer"
                   >
@@ -1341,8 +1352,8 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
             <div className="p-5 space-y-4 text-sm">
               <p className="text-[#4b5563]">
                 {modal.type === 'swift_parcels'
-                  ? 'Climb into the Swift Parcels van and deliver drops around Kindlewick. £7.50 per drop + £10 on-time bonus!'
-                  : 'Drive a classic red Kindlewick double-decker bus along High Street, Church Lane, and Station Road. £4/stop + £10 on-time bonus (+50% nights)!'}
+                  ? 'Climb into the Swift Parcels van and deliver drops around Kindlewick. Load at the depot, then deliver three parcels for £44 plus up to £10 for safe driving.'
+                  : 'Drive a classic red Kindlewick double-decker bus along High Street, Church Lane, and Station Road. £49 plus up to £10 for safe driving.'}
               </p>
               <button
                 onClick={() => {
@@ -1374,7 +1385,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                 </div>
               </div>
               <p className="text-[#4b5563] text-xs leading-relaxed">
-                &ldquo;Morning driver! Your 3-car diesel unit is ready on Platform 2 for the stopping service to Saundersby (7 stops). Keep an eye on the 3-aspect signals and speed limits!&rdquo;
+                &ldquo;Morning driver! Your 3-car diesel unit is ready on Platform 2 for the stopping service to Saundersby. Earn £9 per stop plus a driving bonus. Serve five stops to complete a shift.&rdquo;
               </p>
               <button
                 onClick={() => {
@@ -1390,13 +1401,9 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                 <button
                   onClick={() => {
                     if (!adjustMoney(-6.8, 'Kindlewick Station Coastal Return Ticket')) return;
-                    updateState((prev) => ({
-                      ...prev,
-                      hour: (prev.hour + 2) % 24,
-                      happiness: Math.min(100, prev.happiness + 18),
-                      energy: Math.min(100, prev.energy + 12),
-                    }));
-                    pushToast('Lovely coastal day trip to Saundersby seafront! (+18 Happiness)', 'green', '🏖️');
+                    onSkipWorkHours(2);
+                    updateState(prev => ({...prev, happiness: Math.min(100, prev.happiness + 18)}));
+                    onScenicTrip();
                     onClose();
                   }}
                   className="p-3 rounded-xl bg-white border border-[#d6cfc0] hover:border-[#0f766e] text-left cursor-pointer"
@@ -1409,10 +1416,11 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                 <button
                   onClick={() => {
                     if (!adjustMoney(-2.8, 'Platform Kiosk Flat White')) return;
+                    onClose();
                     updateState((prev) => ({
                       ...prev,
                       energy: Math.min(100, prev.energy + 18),
-                      hunger: Math.min(100, prev.hunger + 8),
+                      hunger: Math.min(100, prev.hunger + 8),gesture:{action:'drink',started:Date.now()},
                     }));
                     pushToast('Steaming flat white from the Platform Coffee Kiosk! (+18 Energy)', 'green', '☕');
                   }}
@@ -2145,14 +2153,12 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
               </p>
               <button
                 onClick={() => {
-                  updateState((prev) => ({ ...prev, energy: Math.min(100, prev.energy + 12) }));
-                  triggerGoal('market_day');
-                  pushToast('Fed the ducks and took a breather on a park bench (+12 energy).', 'green', '🦆');
+                  updateState(feedDucks);
                   onClose();
                 }}
                 className="w-full py-3 rounded-xl bg-[#22543d] text-white font-extrabold cursor-pointer"
               >
-                Feed the ducks &amp; sit on a bench (+12 Energy)
+                Sit by the pond and feed the ducks
               </button>
               {state.business?.hasMarketOutlet && (
                 <button

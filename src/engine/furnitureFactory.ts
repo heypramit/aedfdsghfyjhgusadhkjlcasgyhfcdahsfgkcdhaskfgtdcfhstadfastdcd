@@ -1,3 +1,4 @@
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import * as THREE from 'three';
 import { DOORSTEP_CATALOG } from '../data/worldData';
 import { EXTRA_FURNITURE_CATALOG } from '../data/extendedData';
@@ -153,6 +154,7 @@ export function createPersianRugTexture(baseHex = '#991b1b'): THREE.CanvasTextur
 }
 
 export function buildTexturedFurnitureMesh(itemId: string, customColor?: string): THREE.Group {
+  if(itemId==='armchair')itemId='armchair_mustard';
   const g = new THREE.Group();
   const extra = EXTRA_FURNITURE_CATALOG.find((x) => x.id === itemId);
   const std = DOORSTEP_CATALOG.find((d) => d.id === itemId);
@@ -184,17 +186,30 @@ export function buildTexturedFurnitureMesh(itemId: string, customColor?: string)
   const chromeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.2, metalness: 0.85 });
   const goldMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.25, metalness: 0.85 });
 
+  if(itemId==='garden_bench'||itemId==='desk_chair'){
+    const w=itemId==='garden_bench'?1.55:.59;
+    for(const s of [-1,1])for(const t of [-1,1]){
+      const leg=new THREE.Mesh(new THREE.BoxGeometry(.07,t<0?.93:.42,.07),darkMetalMat);
+      leg.position.set(s*(w*.5-.09),t<0?.47:.21,t*.22);g.add(leg)
+    }
+    for(let k=0;k<6;k++){
+      const rail=new THREE.Mesh(new THREE.BoxGeometry(w,k<4?.06:.127,k<4?.135:.05),oakMat);
+      rail.position.set(0,k<4?.46:.69+.176*(k-4),k<4?(k-1.5)*.15:-.25);
+      g.add(rail)
+    }
+    return g
+  }
   // Sofas & Armchairs
   if (itemId === 'velvet_chesterfield' || itemId === 'cosy_sofa' || itemId === 'armchair_mustard') {
     const isChair = itemId === 'armchair_mustard';
     const w = isChair ? 1.05 : 2.1;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.36, 0.92), fabricMat);
+    const base = new THREE.Mesh(new RoundedBoxGeometry(w,.36,.92,2,.065), fabricMat);
     base.position.y = 0.26;
-    const cushion = new THREE.Mesh(new THREE.BoxGeometry(w - 0.32, 0.16, 0.78), fabricMat);
+    const cushion = new THREE.Mesh(new RoundedBoxGeometry(w-.32,.16,.78,3,.072), fabricMat);
     cushion.position.set(0, 0.48, 0.04);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(w, 0.58, 0.22), fabricMat);
+    const back = new THREE.Mesh(new RoundedBoxGeometry(w,.58,.22,3,.085), fabricMat);
     back.position.set(0, 0.66, -0.35);
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.92), fabricMat);
+    const armL = new THREE.Mesh(new RoundedBoxGeometry(.22,.52,.92,3,.099), fabricMat);
     armL.position.set(-w / 2 + 0.11, 0.44, 0);
     const armR = armL.clone();
     armR.position.x = w / 2 - 0.11;
@@ -206,7 +221,7 @@ export function buildTexturedFurnitureMesh(itemId: string, customColor?: string)
     });
     // Accent cushion
     const throwPillow = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.28, 0.12),
+      new RoundedBoxGeometry(.32,.28,.12,3,.058),
       new THREE.MeshStandardMaterial({ map: createFabricWeaveTexture('#f59e0b'), roughness: 0.9 })
     );
     throwPillow.position.set(-w * 0.22, 0.62, -0.16);
@@ -237,7 +252,7 @@ export function buildTexturedFurnitureMesh(itemId: string, customColor?: string)
   }
 
   // Gaming Setup / Desks
-  if (itemId === 'gaming_rig' || itemId === 'desk_chair' || itemId === 'work_desk') {
+  if (itemId === 'gaming_rig' || itemId === 'work_desk') {
     const isGaming = itemId === 'gaming_rig';
     const top = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.08, 0.78), isGaming ? darkMetalMat : woodMat);
     top.position.y = 0.76;
@@ -295,6 +310,13 @@ export function buildTexturedFurnitureMesh(itemId: string, customColor?: string)
     const p2 = p1.clone();
     p2.position.x = w * 0.23;
     g.add(frame, headboard, mattress, duvet, p1, p2);
+    const plaid=new THREE.MeshStandardMaterial({map:createFabricWeaveTexture('#c68145'),roughness:.85});
+    const throwRug=new THREE.Mesh(new THREE.BoxGeometry(w-.04,.065,.5),plaid);
+    throwRug.position.set(0,.646,d*.295);g.add(throwRug);
+    for(const sign of [-1,1]){
+      const trim=new THREE.Mesh(new THREE.BoxGeometry(w-.03,.01,.024),oakMat);
+      trim.position.set(0,.684,d*.295+.17*sign);g.add(trim)
+    }
     if (isCanopy) {
       [[-w / 2 + 0.07, -d / 2 + 0.07], [w / 2 - 0.07, -d / 2 + 0.07], [-w / 2 + 0.07, d / 2 - 0.07], [w / 2 - 0.07, d / 2 - 0.07]].forEach(([px, pz]) => {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.15, 0.09), woodMat);
