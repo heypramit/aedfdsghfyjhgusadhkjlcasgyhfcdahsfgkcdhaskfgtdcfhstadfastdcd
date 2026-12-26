@@ -2543,7 +2543,7 @@ export default function App() {
       {/* Phase 5: Gameplay HUD, Smartphone OS, Modals & Sandbox */}
       {state.phase === 'playing' && (
         <>
-          {paused && <PauseMenu state={state} resume={() => setPaused(false)}
+          {paused && <PauseMenu state={state} updateState={updateState} resume={() => setPaused(false)}
             save={() => saveNow()} toggleView={toggleView}
             studio={() => {setPaused(false); setMirrorWardrobeMode('studio');}}/>}
           <GameHUD

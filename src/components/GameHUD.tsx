@@ -230,13 +230,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none select-none">
-      {/* Premium Top & Bottom Tilt-Shift Miniature Diorama Edge Framing (lightweight, zero interactive blur) */}
+      {/* Edge contrast for white HUD text */}
       <div
         className="fixed inset-x-0 top-0 h-20 landscape:h-12 pointer-events-none"
         style={{
           background:
             'linear-gradient(to bottom, rgba(10,14,18,0.44) 0%, rgba(10,14,18,0.16) 46%, rgba(10,14,18,0) 100%)',
-          backdropFilter: 'blur(2.5px)',
           WebkitMaskImage: 'linear-gradient(to bottom, black 0%, black 38%, transparent 100%)',
           maskImage: 'linear-gradient(to bottom, black 0%, black 38%, transparent 100%)',
         }}
@@ -246,7 +245,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         style={{
           background:
             'linear-gradient(to top, rgba(10,14,18,0.48) 0%, rgba(10,14,18,0.16) 48%, rgba(10,14,18,0) 100%)',
-          backdropFilter: 'blur(3px)',
           WebkitMaskImage: 'linear-gradient(to top, black 0%, black 36%, transparent 100%)',
           maskImage: 'linear-gradient(to top, black 0%, black 36%, transparent 100%)',
         }}

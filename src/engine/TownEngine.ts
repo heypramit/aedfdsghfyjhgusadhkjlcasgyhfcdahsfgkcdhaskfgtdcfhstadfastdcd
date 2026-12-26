@@ -4,7 +4,11 @@ import { Avatar } from './character/avatar';
 import { residentLook, residentSeed, streetLook } from '../data/residents';
 import {shopVisitors, counterDetails} from './shoppers';
 import * as THREE from 'three';
-import { asphalt, contactPatch, foundationShadows, grain, growCanopies, ripples, streetSlab, windowGlass } from './townSurfaces';
+import { Cinema, cinematic } from './rendering/cinema';
+import { flowerGarden, grove } from './rendering/grove';
+import { lightMaterials } from './rendering/lighting';
+import { Surfaces, rollingGround } from './rendering/surface';
+import { asphalt, contactPatch, foundationShadows, grain, growCanopies, ripples, riversidePoster, streetSlab, windowGlass } from './townSurfaces';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CharacterConfig, GameState, OwnedVehicle, PlacedFurniture, SceneMode, SeatTarget, StreetNpcProfile, TrainModelId } from '../types/game';
@@ -1800,8 +1804,14 @@ export class KettleTownEngine {
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
   private perspective = new THREE.PerspectiveCamera(47, 1, 0.25, 205);
-  private activeCamera: THREE.Camera;
+  private activeCamera: THREE.OrthographicCamera | THREE.PerspectiveCamera;
+  private surfaces=new Surfaces();
+  private nature!:ReturnType<typeof grove>;
+  private garden!:ReturnType<typeof flowerGarden>;
+  private film:Cinema;
+  private hob:THREE.Vector3|null=null;
   private glass = windowGlass();
+  private busPoster = riversidePoster();
   private waterNormals = ripples();
   private roadMat!: THREE.MeshStandardMaterial;
   private pavement!: THREE.MeshStandardMaterial;
@@ -1916,6 +1926,7 @@ export class KettleTownEngine {
   private residents = new Map<Avatar, 'idle' | 'sit'>();
   private resident(cfg: CharacterConfig, pose: 'idle' | 'sit' = 'idle') {
     const person = buildCharacterMesh(cfg);
+    lightMaterials(person);
     this.residents.set(person, pose);
     if (pose === 'sit') person.animate(0, pose, 0);
     return person;
@@ -2170,6 +2181,8 @@ export class KettleTownEngine {
         })
     );
     this.scene.add(this.saundersbyRefs.root);
+    this.film=new Cinema(this.renderer,this.scene,this.sunLight,this.waterNormals,this.isSoftwareGl,this.ducksGroup,this.streetPointLights);
+    lightMaterials(this.scene);
 
     this.syncState(initialState, false, false);
 
@@ -2201,8 +2214,18 @@ export class KettleTownEngine {
     this.zoomLevel = Math.max(0.62, Math.min(1.85, this.zoomLevel + delta));
   }
 
+  private drawFrame() {
+    const s=this.stateSnapshot, t=performance.now()*.001;
+    const simpleWater=!cinematic(s.settings.graphicsQuality);
+    if(this.parkPondMesh)this.parkPondMesh.visible=simpleWater;
+    if(this.riverWaterMesh)this.riverWaterMesh.visible=simpleWater;
+    this.nature.animate(t,s.season,s.weather,s.settings.graphicsQuality);
+    this.film.render(this.activeCamera,s,t,this.camTarget,this.lastDaylight,
+      this.interiorGroup.visible,this.homeShowerSprayGroup,this.hob);
+  }
+
   public captureScreenshot(): string {
-    this.renderer.render(this.scene, this.activeCamera);
+    this.drawFrame();
     return this.renderer.domElement.toDataURL('image/jpeg', 0.85);
   }
 
@@ -2773,8 +2796,9 @@ export class KettleTownEngine {
     paveTex.anisotropy = maxAniso;
 
     // 1. Lush British speckled grass ground (expanded for bigger Kindlewick town, outer boulevards & hills!)
-    const groundGeo = new THREE.PlaneGeometry(430, 410);
+    const groundGeo = rollingGround();
     const groundMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: grassTex, roughness: 0.94 });
+    this.surfaces.apply(groundMat,'turf',35,34);
     this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
     this.groundMesh.rotation.x = -Math.PI / 2;
     this.groundMesh.receiveShadow = true;
@@ -2785,8 +2809,7 @@ export class KettleTownEngine {
     const paveMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: paveTex, roughness: 0.9 });
     this.roadMat = roadMat;
     this.pavement = paveMat;
-    roadMat.bumpMap = asphaltTex;
-    roadMat.bumpScale = 0.045;
+    this.surfaces.apply(roadMat,'road',1,1);
     paveMat.bumpMap = paveTex;
     paveMat.bumpScale = 0.052;
     this.outdoorsGroup.add(foundationShadows(TOWN_BUILDINGS.filter(b =>
@@ -3392,7 +3415,10 @@ export class KettleTownEngine {
       adBox.position.set(b.w / 2 - 0.14, b.h / 2, 0);
       const adGlow = new THREE.Mesh(
         new THREE.BoxGeometry(0.28, b.h - 0.68, b.d * 0.62),
-        new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fde68a', emissiveIntensity: 0.85, roughness: 0.2 })
+        new THREE.MeshStandardMaterial({
+          map: this.busPoster, emissiveMap: this.busPoster,
+          emissive: '#ffebc4', emissiveIntensity: 0.48, roughness: 0.46,
+        })
       );
       adGlow.position.set(b.w / 2 - 0.14, b.h / 2 + 0.05, 0);
       // Bench + Litter bin
@@ -3436,10 +3462,7 @@ export class KettleTownEngine {
       ? new THREE.MeshStandardMaterial({ color: '#ffffff', map: createBrickTexture(b.wallColor), roughness: 0.84 })
       : new THREE.MeshStandardMaterial({ color: b.wallColor, roughness: 0.78 });
 
-    if (wallMat.map) {
-      wallMat.bumpMap = wallMat.map;
-      wallMat.bumpScale = -0.055;
-    }
+    if(isBrick)this.surfaces.apply(wallMat,'masonry',2.6,2.1);
     // Kindlewick Station has a real open walk-through ticket concourse archway in the center (x=40.9..45.1) leading straight onto Platform 1!
     if (b.id === 'kettleby_station') {
       const wingW = (b.w - 4.2) / 2;
@@ -4207,7 +4230,9 @@ export class KettleTownEngine {
 
     // Recessed dark canal bed beneath water so ground never shows or flickers through!
     const canalBed = new THREE.Mesh(new THREE.BoxGeometry(320, 0.14, 7.4), canalBedMat);
-    canalBed.position.set(0, -0.14, 64.0);
+    canalBed.position.set(0, -0.05, 64.0);
+    canalBed.receiveShadow=true;
+    this.surfaces.apply(canalBedMat,'water',60,1.4);
     this.outdoorsGroup.add(canalBed);
 
     // 4 clean canal quay segments between the 3 stone bridges (x = -28, 0, +28) — zero walls cutting through bridges or roads!
@@ -4251,7 +4276,10 @@ export class KettleTownEngine {
 
     // 2. Precision-Aligned Stone Canal Bridges at x = -28, x = 0 & x = 28 (Flush with roads, zero overlap or z-fighting!)
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.86 });
-    const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.86 });
+    const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: '#c1c5ca', map:this.roadMat.map, roughness: 0.86 });
+    this.surfaces.apply(bridgeDeckMat,'road',1,1);
+    this.surfaces.apply(stoneMat,'masonry',1.6,.24);
+    this.surfaces.apply(quayStoneMat,'masonry',5,.34);
     [
       { bx: -28, width: 5.4 },
       { bx: 0, width: 8.8 },
@@ -4275,6 +4303,7 @@ export class KettleTownEngine {
       // Raised stone bridge parapets strictly framing the edges
       const paraL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, 11.2), stoneMat);
       paraL.position.set(bx - width / 2 + 0.21, 1.12, 64.0);
+      paraL.receiveShadow = paraL.castShadow = true;
       const paraR = paraL.clone();
       paraR.position.x = bx + width / 2 - 0.21;
       // Stone bridge piers cleanly underneath the deck (top y = 0.42 < deck bottom 0.46 -> zero clipping!)
@@ -4283,6 +4312,16 @@ export class KettleTownEngine {
         pier.position.set(bx, 0.14, 64.0 + pz);
         this.outdoorsGroup.add(pier);
       });
+      for(const rail of [paraL,paraR]){
+        const cap=new THREE.Mesh(new THREE.BoxGeometry(.51,.12,11.22),quayCopingMat);
+        cap.position.set(rail.position.x,1.695,64);
+        this.outdoorsGroup.add(cap);
+      }
+      for (let j=-3;j<=3;j++){
+        const marking=new THREE.Mesh(new THREE.BoxGeometry(.082,.012,.56),quayCopingMat);
+        marking.position.set(bx,.786,64+j*1.04);
+        this.outdoorsGroup.add(marking);
+      }
       this.outdoorsGroup.add(deck, rampN, rampS, paraL, paraR);
     });
 
@@ -4532,11 +4571,12 @@ export class KettleTownEngine {
     const lawn = (this.groundMesh.material as THREE.MeshStandardMaterial).map!.clone();
     lawn.repeat.set(1.8, 1.8);
     const parkGrassMat = new THREE.MeshStandardMaterial({ map: lawn, roughness: 0.93 });
+    this.surfaces.apply(parkGrassMat,'turf',1.8,1.8);
     this.parkGrass = parkGrassMat;
-    const parkGrassNorth = new THREE.Mesh(new THREE.BoxGeometry(20, 0.14, 18), parkGrassMat);
+    const parkGrassNorth = new THREE.Mesh(new THREE.BoxGeometry(20, 0.14, 18,44,1,40), parkGrassMat);
     parkGrassNorth.position.set(-14, 0.07, 14);
     parkGrassNorth.receiveShadow = true;
-    const parkGrassSouth = new THREE.Mesh(new THREE.BoxGeometry(20, 0.14, 19.6), parkGrassMat);
+    const parkGrassSouth = new THREE.Mesh(new THREE.BoxGeometry(20, 0.14, 19.6,44,1,44), parkGrassMat);
     parkGrassSouth.position.set(-14, 0.07, 41.6);
     parkGrassSouth.receiveShadow = true;
     this.outdoorsGroup.add(parkGrassNorth, parkGrassSouth);
@@ -4628,7 +4668,8 @@ export class KettleTownEngine {
     addStreetSign('VICTORIA GARDENS', -10.4, 31.4, 0);
 
     // Sandy gravel cross paths meeting at clean circular stone plazas (North & South Parks)
-    const pathMat = new THREE.MeshStandardMaterial({ color: '#d4c9ad', roughness: 0.92 });
+    const pathMat = new THREE.MeshStandardMaterial({ color: '#c4b99e', roughness: 0.92 });
+    this.surfaces.apply(pathMat,'road',5,1);
     const pH = new THREE.Mesh(new THREE.BoxGeometry(19.8, 0.16, 2.5), pathMat);
     pH.position.set(-14, 0.085, 14);
     const pV = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.16, 17.8), pathMat);
@@ -4660,18 +4701,12 @@ export class KettleTownEngine {
     cross.position.set(-14, 2.8, 14);
     const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.22), stoneMat);
     crossV.position.set(-14, 2.83, 14);
-    this.outdoorsGroup.add(ringSoil, step1, step2, pillar, cross, crossV);
-
-    const flowerPalette = ['#ef4444', '#facc15', '#a855f7', '#fb923c', '#ec4899'];
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const fl = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.18, 0),
-        new THREE.MeshStandardMaterial({ color: flowerPalette[i % flowerPalette.length], flatShading: true })
-      );
-      fl.position.set(-14 + Math.cos(a) * 1.6, 0.33, 14 + Math.sin(a) * 1.6);
-      this.outdoorsGroup.add(fl);
+    for(const stone of [ringSoil,step1,step2,pillar,cross,crossV]){
+      stone.receiveShadow = stone.castShadow = true;
+      this.outdoorsGroup.add(stone);
     }
+
+    this.garden=flowerGarden(this.outdoorsGroup);
 
     // Rectangular hedged flowerbeds cleanly positioned away from stalls & paths
     const soilMat = new THREE.MeshStandardMaterial({ color: '#5c3c24', roughness: 0.95 });
@@ -4681,14 +4716,7 @@ export class KettleTownEngine {
       const bed = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.38, 0.85), soilMat);
       bed.position.set(fx, 0.25, fz);
       this.outdoorsGroup.add(border, bed);
-      for (let c = -2; c <= 2; c++) {
-        const fl = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.17, 0),
-          new THREE.MeshStandardMaterial({ color: flowerPalette[Math.abs(c + Math.round(fx)) % flowerPalette.length], flatShading: true })
-        );
-        fl.position.set(fx + c * 0.38, 0.48, fz + (c % 2 === 0 ? 0.14 : -0.14));
-        this.outdoorsGroup.add(fl);
-      }
+      border.castShadow = bed.receiveShadow = true;
     });
 
     // CRYSTAL-CLEAR, ZERO-GLITCH Reflective Duck Pond in SW quadrant (hollow stone coping rim so water NEVER z-fights or disappears!)
@@ -4700,6 +4728,8 @@ export class KettleTownEngine {
       new THREE.MeshStandardMaterial({ color: '#0e4a63', roughness: 0.9 })
     );
     pondBasin.position.set(pondX, 0.14, pondZ);
+    pondBasin.receiveShadow=true;
+    this.surfaces.apply(pondBasin.material,'water',1.6,1.6);
     // Hollow stone coping ring around perimeter ONLY (zero solid center disc poking through the water!)
     const pondRim = new THREE.Mesh(
       new THREE.TorusGeometry(3.12, 0.19, 10, 36),
@@ -4730,6 +4760,7 @@ export class KettleTownEngine {
       new THREE.MeshStandardMaterial({ color: '#568d41', roughness: 0.9 })
     );
     miniIsland.position.set(pondX - 0.45, 0.31, pondZ - 0.25);
+    pondRim.castShadow=miniIsland.castShadow=miniIsland.receiveShadow=true;
     this.outdoorsGroup.add(pondBasin, pondRim, pond, miniIsland);
     registerCircleCollider(-14, 14, 2.05, 'Victoria Park War Memorial');
     registerCircleCollider(pondX, pondZ, 3.14, 'Victoria Park Duck Pond');
@@ -4805,7 +4836,7 @@ export class KettleTownEngine {
     });
 
     // Park benches across BOTH North Park & South Gardens (interactive physical seating!)
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#7c4e2e', roughness: 0.8 });
+    const woodMat = new THREE.MeshStandardMaterial({ map:createWoodGrainTexture('#7c4e2e'), roughness: 0.8 });
     [
       [-18.2, 12.45],
       [-9.8, 12.45],
@@ -4813,11 +4844,24 @@ export class KettleTownEngine {
       [-17.8, 40.0],
       [-10.2, 40.0],
     ].forEach(([bx, bz]) => {
-      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 0.62), woodMat);
-      seat.position.set(bx, 0.52, bz);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.44, 0.12), woodMat);
-      back.position.set(bx, 0.82, bz - 0.26);
-      this.outdoorsGroup.add(seat, back);
+      for (let slat=0;slat<3;slat++){
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(1.9, .115, .187), woodMat);
+        seat.position.set(bx,.568,bz-.21+.21*slat);
+        seat.receiveShadow=seat.castShadow=true;
+        this.outdoorsGroup.add(seat);
+      }
+      for(let slat=0;slat<2;slat++){
+        const back = new THREE.Mesh(new THREE.BoxGeometry(1.9,.175,.10),woodMat);
+        back.position.set(bx,.74+.20*slat,bz-.25-.016*slat);
+        back.rotation.x=-.08;
+        back.receiveShadow=back.castShadow=true;
+        this.outdoorsGroup.add(back);
+      }
+      for(const side of [-1,1]){
+        const leg=new THREE.Mesh(new THREE.BoxGeometry(.12,.32,.48),ironMat);
+        leg.position.set(bx+side*.68,.33,bz);
+        this.outdoorsGroup.add(leg);
+      }
     });
 
     // Winter Snowman with red scarf & blue beanie cleanly placed in SE sunlit lawn (zero overlap!)
@@ -4896,9 +4940,9 @@ export class KettleTownEngine {
       [-44, 10], [-44, 22], [-44, -20],
       [-10, -21], [12, -21], [46, 16], [56, 22], [10, 34],
       [-52, 6], [62, -18], [58, 6],
-      [-94, -4], [-94, 18], [-94, 50],
+      [-94, -4], [-94, 21.8], [-94, 50],
       [94, -4], [94, 20], [94, 50],
-      [-48, 76], [-26, 76], [28, 76], [58, 76],
+      [-58, 76], [-22, 76], [34, 76], [58, 76],
     ];
     treeSpots.forEach(([tx, tz]) => {
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 2.0, 6), trunkMat);
@@ -4908,7 +4952,9 @@ export class KettleTownEngine {
       registerCircleCollider(tx, tz, 0.55, 'Kindlewick Tree');
 
     });
+    leafMat.userData.translucentLeaf=pineMat.userData.translucentLeaf=true;
     this.outdoorsGroup.add(growCanopies(treeSpots, leafMat, pineMat));
+    this.nature=grove(this.outdoorsGroup,treeSpots,trunkMat);
 
     // Grand Illuminated Christmas Tree on the dedicated Victoria Park South Gardens Central Festival Plaza (-14, 41.6)!
     const treeCone1 = new THREE.Mesh(new THREE.ConeGeometry(3.0, 5.2, 10), new THREE.MeshStandardMaterial({ color: '#14532d', roughness: 0.8 }));
@@ -5266,6 +5312,8 @@ export class KettleTownEngine {
   }
 
   private rebuildInteriorScene(state: GameState) {
+    this.hob=null;
+    this.homeShowerSprayGroup=null;
     this.releaseResidents(this.interiorGroup);
     while (this.interiorGroup.children.length > 0) {
       this.interiorGroup.remove(this.interiorGroup.children[0]);
@@ -5639,6 +5687,7 @@ export class KettleTownEngine {
           drum.position.set(kxCenter - kSpan * 0.5 - 0.1, 0.44, kz + 0.44);
           const hob = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.05, 0.64), new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.25 }));
           hob.position.set(kxCenter + kSpan * 0.28 - 0.3, 0.95, kz);
+          this.hob=hob.position;
           const fridge = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.05, 0.84), new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.25, metalness: 0.15 }));
           fridge.position.set(kRoom.maxX - 0.62, 1.02, kz);
           const upperCab = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.44), navyMat);
@@ -6152,6 +6201,42 @@ export class KettleTownEngine {
     const isSaundersby = state.scene === 'saundersby';
     const isInterior = !isOutdoors && !isTrain && !isScenicTrain && !isSaundersby;
 
+    // Apply Graphics Quality, Shadow Quality & Smooth 30/60 FPS settings live!
+    const shadowMode = state.settings.shadowQuality || (state.settings.shadowsEnabled ? 'High' : 'Off');
+    const gfxSig = `${state.settings.graphicsQuality}|${shadowMode}|${state.settings.shadowsEnabled}`;
+    if (gfxSig !== this.lastGraphicsSig) {
+      this.lastGraphicsSig = gfxSig;
+      const dpr = window.devicePixelRatio || 1;
+      const targetRatio = this.isSoftwareGl
+        ? 1
+        : state.settings.graphicsQuality === 'Low'
+        ? 0.85
+        : state.settings.graphicsQuality === 'Medium'
+        ? Math.min(dpr, 1.15)
+        : state.settings.graphicsQuality === 'High'
+        ? Math.min(dpr, 1.55)
+        : Math.min(dpr, 2.0);
+      this.renderer.setPixelRatio(targetRatio);
+
+      const wantShadows = state.settings.shadowsEnabled && shadowMode !== 'Off';
+      this.renderer.shadowMap.enabled = wantShadows;
+      // Contact hardening samples raw light-space depth. Soft uses hardware PCF.
+      const contact=shadowMode==='High' && cinematic(state.settings.graphicsQuality);
+      this.renderer.shadowMap.type=contact?THREE.BasicShadowMap:THREE.PCFShadowMap;
+      this.sunLight.castShadow = wantShadows;
+      if (wantShadows) {
+        const mapRes = !this.isSoftwareGl && shadowMode === 'High' && (state.settings.graphicsQuality === 'High' || state.settings.graphicsQuality === 'Ultra') ? 2048 : 1024;
+        if (this.sunLight.shadow.mapSize.x !== mapRes) {
+          this.sunLight.shadow.mapSize.set(mapRes, mapRes);
+          if (this.sunLight.shadow.map) {
+            this.sunLight.shadow.map.dispose();
+            this.sunLight.shadow.map = null;
+          }
+        }
+      }
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
     this.outdoorsGroup.visible = isOutdoors;
     this.interiorGroup.visible = isInterior;
     this.trainGroup.visible = isTrain;
@@ -6190,6 +6275,18 @@ export class KettleTownEngine {
         for(const o of this.interiorGroup.children){
           if(o!==this.playerRoot&&!(o instanceof Avatar))this.applyCutawayToGroup(o);
         }
+        // Include sturdy furniture in the shadow map, leaving small trim,
+        // signage and the cutaway perimeter out of the casting pass.
+        this.interiorGroup.traverse(o=>{
+          if(!(o instanceof THREE.Mesh)||!(o.material instanceof THREE.MeshStandardMaterial)||o.material.transparent)return;
+          if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+          const box=o.geometry.boundingBox;
+          if(!box)return;
+          const span=box.getSize(_v1).multiply(o.scale).length();
+          if(span>.42)o.receiveShadow=true;
+          if(span>.42&&span<4.8)o.castShadow=true;
+        });
+        lightMaterials(this.interiorGroup);
       }
     }
 
@@ -6204,6 +6301,7 @@ export class KettleTownEngine {
       }
       this.playerCharMesh = new Avatar(state.character, true);
       this.playerRoot.add(this.playerCharMesh);
+      lightMaterials(this.playerCharMesh);
     }
 
     const activeVeh = state.ownedVehicles.find((v) => v.id === state.activeVehicleId);
@@ -6341,39 +6439,6 @@ export class KettleTownEngine {
 
       // 5 November Community Bonfire Night & Fireworks in Victoria Park
       this.bonfireGroup.visible = isBonfireNight(state);
-
-      // Apply Graphics Quality, Shadow Quality & Smooth 30/60 FPS settings live!
-      const shadowMode = state.settings.shadowQuality || (state.settings.shadowsEnabled ? 'High' : 'Off');
-      const gfxSig = `${state.settings.graphicsQuality}|${shadowMode}|${state.settings.shadowsEnabled}`;
-      if (gfxSig !== this.lastGraphicsSig) {
-        this.lastGraphicsSig = gfxSig;
-        const dpr = window.devicePixelRatio || 1;
-        const targetRatio = this.isSoftwareGl
-          ? 1
-          : state.settings.graphicsQuality === 'Low'
-          ? 0.85
-          : state.settings.graphicsQuality === 'Medium'
-          ? Math.min(dpr, 1.15)
-          : state.settings.graphicsQuality === 'High'
-          ? Math.min(dpr, 1.55)
-          : Math.min(dpr, 2.0);
-        this.renderer.setPixelRatio(targetRatio);
-
-        const wantShadows = state.settings.shadowsEnabled && shadowMode !== 'Off';
-        this.renderer.shadowMap.enabled = wantShadows;
-        this.sunLight.castShadow = wantShadows;
-        if (wantShadows) {
-          const mapRes = !this.isSoftwareGl && shadowMode === 'High' && (state.settings.graphicsQuality === 'High' || state.settings.graphicsQuality === 'Ultra') ? 2048 : 1024;
-          if (this.sunLight.shadow.mapSize.x !== mapRes) {
-            this.sunLight.shadow.mapSize.set(mapRes, mapRes);
-            if (this.sunLight.shadow.map) {
-              this.sunLight.shadow.map.dispose();
-              this.sunLight.shadow.map = null;
-            }
-          }
-        }
-        this.renderer.shadowMap.needsUpdate = true;
-      }
 
       // Live Scran Delivery 3D Beacon & Waiting Real NPC Customer!
       const gig = state.activeScranGig;
@@ -6716,7 +6781,7 @@ export class KettleTownEngine {
       ? 0.32
       : 0;
     this.lampPools.forEach((p) => {
-      (p.material as THREE.MeshBasicMaterial).opacity = 0.72 * lampStrength;
+      (p.material as THREE.MeshBasicMaterial).opacity = (cinematic(state.settings.graphicsQuality) ? 0.39 : 0.72) * lampStrength;
     });
     const bulbGlow = lampStrength > 0 ? 1.85 + lampStrength * 2.2 : 0.15;
     this.lampBulbMats.forEach((m) => {
@@ -6735,8 +6800,8 @@ export class KettleTownEngine {
           const pl = this.streetPointLights[i];
           const item = nearest[i];
           if (item) {
-            pl.position.set(item.lx, 4.9, item.lz);
-            pl.intensity = 28 * lampStrength;
+            pl.position.set(item.lx+.65, 4.39, item.lz);
+            pl.intensity = 22 * lampStrength;
           } else {
             pl.intensity = 0;
           }
@@ -6862,7 +6927,7 @@ export class KettleTownEngine {
         return;
       }
       this.updateAnimations(dt);
-      this.renderer.render(this.scene, this.activeCamera);
+      this.drawFrame();
 
       if (this.isSoftwareGl) {
         const gl = this.renderer.getContext() as WebGL2RenderingContext;
@@ -7671,6 +7736,13 @@ export class KettleTownEngine {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.glass.dispose();
+    this.busPoster.dispose();
+    this.film.dispose();
+    this.nature.dispose();
+    this.garden.geometry.dispose();
+    this.garden.material.dispose();
+    this.garden.dispose();
+    this.surfaces.dispose();
     this.waterNormals.dispose();
     this.rain.geometry.dispose();
     (this.rain.material as THREE.Material).dispose();

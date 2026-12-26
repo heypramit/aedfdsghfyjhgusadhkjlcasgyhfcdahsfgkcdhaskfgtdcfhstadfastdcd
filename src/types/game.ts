@@ -696,6 +696,8 @@ export interface GameSettings {
   passcode?: string;
   graphicsQuality: 'Low' | 'Medium' | 'High' | 'Ultra';
   shadowsEnabled: boolean;
+  depthOfField?: boolean;
+  bloom?: boolean;
   perspective?: boolean;
   shadowQuality?: 'Off' | 'Soft' | 'High';
   showPeople: boolean;
@@ -895,6 +897,7 @@ export interface GameState {
   binMissedWeeks: number;
   fridgeStock: Record<string, number>;
   portions?: Record<string,{hunger:number;energy:number;happiness:number;drink:boolean}>;
+  lastCookedAt?: number;
   gesture?: {action:'eat'|'drink'|'feed';started:number};
   career?: string;
   serviceLine?:number[];

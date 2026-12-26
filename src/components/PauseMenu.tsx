@@ -1,23 +1,23 @@
 import { useState } from 'react';
 import { Camera, Check, Play, Save, Shirt } from 'lucide-react';
-import type { GameState } from '../types/game';
+import { GraphicsSettings, type GraphicsProps } from './GraphicsSettings';
 import { formatTime } from '../data/worldData';
 
-export function PauseMenu({ state, resume, save, toggleView, studio }: {
-  state: GameState; resume: () => void; save: () => boolean; toggleView: () => void; studio: () => void;
+export function PauseMenu({ state, updateState, resume, save, toggleView, studio }: GraphicsProps & {
+  resume: () => void; save: () => boolean; toggleView: () => void; studio: () => void;
 }) {
   const [saved, setSaved] = useState<boolean | null>(null);
   const classic = state.settings.perspective === false;
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-[#091e24]/55 backdrop-blur-sm p-4">
       <section role="dialog" aria-modal="true" aria-label="Game paused"
-        className="max-h-full overflow-y-auto phone-scroll w-full max-w-sm rounded-[26px] bg-[#faf8f0] p-6 shadow-2xl text-[#16382e]">
+        className="max-h-full overflow-y-auto phone-scroll w-full max-w-sm rounded-[26px] bg-[#faf8f0] px-6 py-4 shadow-2xl text-[#16382e]">
         <div className="flex items-center justify-between text-xs font-bold">
           <span className="uppercase tracking-[0.19em]">Kindlewick</span>
           <span>Day {state.day} · {formatTime(state.hour, state.minute, state.settings.clock24h)}</span>
         </div>
         <h2 className="text-3xl font-extrabold tracking-tight mt-2">Game paused</h2>
-        <div className="my-5 grid gap-2 text-sm font-bold">
+        <div className="my-3 grid gap-2 text-sm font-bold">
           <button autoFocus onClick={resume} className="flex rounded-xl gap-2 p-3 items-center bg-[#19533f] text-white cursor-pointer">
             <Play size={18}/> Resume <kbd className="ml-auto text-xs font-normal">Esc</kbd>
           </button>
@@ -30,6 +30,9 @@ export function PauseMenu({ state, resume, save, toggleView, studio }: {
           <button onClick={() => {toggleView(); setSaved(null);}} className="flex rounded-xl gap-2 p-3 items-center bg-[#e2ebdf] cursor-pointer">
             <Camera size={18}/> Outdoor view <span className="ml-auto">{classic ? 'Isometric' : 'Perspective'}</span>
           </button>
+        </div>
+        <div className="mb-3">
+          <GraphicsSettings state={state} updateState={fn => { updateState(fn); setSaved(null); }}/>
         </div>
         <p role="status" className={'text-xs font-semibold mb-4 ' + (saved === false ? 'text-red-800' : 'text-[#446354]')}>
           {saved === false ? 'Save failed. Check browser storage space and permissions.' : 'Autosaves every 30 seconds in this browser.'}

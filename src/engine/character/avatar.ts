@@ -77,6 +77,7 @@ export class Avatar extends T.Group {
       metal = material(c.metalColor ?? '#d6ac6e', 0.3, 0.48),
       leather = material(c.accessoryColor ?? '#493838', 0.46);
     this.scale.y = c.height === 'Shorter' ? 0.93 : c.height === 'Taller' ? 1.07 : 1;
+    skin.userData.skin=true;
     this.eyes = face(this.head, cfg, skin, metal, distant, crowd);
     const locks = hair(this.head, cfg, metal, distant, crowd);
     for (const m of locks.children)

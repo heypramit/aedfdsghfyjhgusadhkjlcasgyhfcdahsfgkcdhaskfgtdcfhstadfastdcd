@@ -29,6 +29,7 @@ import {
   ZoomOut,
   Navigation,
 } from 'lucide-react';
+import { GraphicsSettings } from './GraphicsSettings';
 import { BusinessPremises, BusinessTrade, GameState, PaymentMethod, Season, SteeringStyle } from '../types/game';
 import {
   BUSINESS_TRADES,
@@ -1789,44 +1790,7 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
           </span>
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-bold text-[#374151]">
-            <span>Graphics Quality</span>
-            <span className="text-[10px] text-[#64748b] font-normal">
-              {state.settings.graphicsQuality === 'Ultra'
-                ? 'Max sharpness & lighting'
-                : state.settings.graphicsQuality === 'High'
-                  ? 'Crisp textures & reflections'
-                  : state.settings.graphicsQuality === 'Medium'
-                    ? 'Balanced detail'
-                    : 'Battery saver mode'}
-            </span>
-          </div>
-          <div className="grid grid-cols-4 gap-1">
-            {(['Low', 'Medium', 'High', 'Ultra'] as const).map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() =>
-                  updateState((p) => ({
-                    ...p,
-                    settings: {
-                      ...p.settings,
-                      graphicsQuality: q,
-                      shadowsEnabled: q !== 'Low',
-                      shadowQuality: q === 'Low' ? 'Off' : q === 'Medium' ? 'Soft' : 'High',
-                    },
-                  }))
-                }
-                className={`py-1.5 rounded-lg font-extrabold cursor-pointer transition ${
-                  state.settings.graphicsQuality === q ? 'bg-[#22543d] text-white shadow-xs' : 'bg-[#ebe5d8] text-[#374151]'
-                }`}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        </div>
+        <GraphicsSettings state={state} updateState={updateState}/>
 
         <div className="space-y-1.5">
           <span className="text-[11px] font-bold text-[#374151]">Frame Rate Target</span>
