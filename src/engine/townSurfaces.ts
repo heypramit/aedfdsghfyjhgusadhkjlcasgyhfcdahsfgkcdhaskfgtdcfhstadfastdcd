@@ -169,7 +169,7 @@ export function growCanopies(spots: [number, number][], deciduous: THREE.MeshSta
         const t = n / (perTree-1);
         const extent = evergreen ? 1-t : Math.sin(Math.PI*t) * (0.78+rand()*0.58);
         const y = (evergreen ? 1.85 + 3.25*t : 2.15 + 2.05*t) * height;
-        const size = evergreen ? 0.42+extent*0.49 : 0.64 + rand()*0.54;
+        const size = evergreen ? 0.35+extent*0.45 : 0.54 + rand()*0.46;
         branch.position.set(x + Math.cos(a)*extent, y, z + Math.sin(a)*extent);
         branch.scale.set(size, evergreen ? size*0.87 : size*0.95, size*0.93);
         branch.rotation.set(0, a, evergreen ? 0.33 : rand());
@@ -183,4 +183,47 @@ export function growCanopies(spots: [number, number][], deciduous: THREE.MeshSta
     group.add(crowns);
   }
   return group;
+}
+
+// Backlit local travel poster, shared by the bus shelters on both routes.
+export function riversidePoster() {
+  const ctx=canvas(512);
+  const sky=ctx.createLinearGradient(0,0,0,395);
+  sky.addColorStop(0,'#67a6ab');
+  sky.addColorStop(1,'#ffde91');
+  ctx.fillStyle=sky;
+  ctx.fillRect(0,0,512,512);
+  ctx.fillStyle='#fff0b8';
+  ctx.beginPath();
+  ctx.arc(334,174,82,0,2*Math.PI);
+  ctx.fill();
+  function bank(y:number,amp:number,phase:number,colour:string){
+    ctx.fillStyle=colour;
+    ctx.beginPath();
+    ctx.moveTo(0,512);
+    for(let x=0;x<=512;x+=4)ctx.lineTo(x,y+amp*Math.cos(x*.011+phase)+amp*.3*Math.sin(x*.024+phase));
+    ctx.lineTo(512,512);
+    ctx.fill();
+  }
+  bank(227,51,1,'#508685');
+  bank(266,39,3,'#275863');
+  ctx.fillStyle='#76b7af';ctx.fillRect(0,282,512,124);
+  for(let i=0;i<11;i++){
+    ctx.fillStyle='#ffdd93';ctx.fillRect(268+22*Math.cos(i*6.1),284+8*i,80+52*Math.sin(i*2.4),4);
+  }
+  for(const x of [67,117,173,442,486]){
+    const h=170+80*Math.cos(x);
+    ctx.fillStyle='#163e42';
+    for(let i=0;i<3;i++){
+      const y=320-h+i*53;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-36-i*7,y+97);ctx.lineTo(x+36+i*7,y+97);ctx.fill();
+    }
+  }
+  bank(368,46,1.7,'#163e42');
+  ctx.textAlign='center';
+  ctx.fillStyle='#fff5d6';
+  ctx.font='bold 54px Georgia,serif';ctx.fillText('Kindlewick',256,78);
+  ctx.font='bold 46px sans-serif';ctx.fillText('RIVERSIDE WALK',256,449,453);
+  ctx.fillStyle='#f3c478';ctx.fillRect(175,473,162,5);
+  return tile(ctx);
 }

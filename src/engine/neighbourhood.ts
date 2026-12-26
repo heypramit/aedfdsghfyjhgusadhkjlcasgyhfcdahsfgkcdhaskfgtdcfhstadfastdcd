@@ -192,7 +192,8 @@ export function neighbourhood(world: T.Group, ducks: T.Group, scooter: T.Group) 
         Math.atan2(Math.sin(target - d.rotation.y), Math.cos(target - d.rotation.y)) * (1 - Math.exp(-dt * 6));
       d.position.set(tx, 0.34 + 0.018 * Math.sin(3 * t + i), tz);
       d.rotation.x = approach > 0.96 ? 0.51 * Math.max(0, Math.sin(5 * t + i)) : 0;
-      wakes[i].position.set(tx, 0.274, tz);
+      wakes[i].visible = s.settings.graphicsQuality === 'Low' || s.settings.graphicsQuality === 'Medium';
+      wakes[i].position.set(tx, 0.301, tz);
       wakes[i].scale.setScalar(1 + 0.28 * Math.sin(t * 3 + i));
     });
     const stop = s.activeShift?.stops?.find((st) => !st.done);

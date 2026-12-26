@@ -19,6 +19,12 @@ export function counterDetails(room: T.Group, width: number, depth: number) {
   box(trim, green, -1.75, 1.29, -2.59, 0.71, 0.3, 0.52);
   box(trim, brass, -1.75, 1.56, -2.55, 0.58, 0.32, 0.09).rotation.x = -0.21;
   box(trim, green, -1.75, 1.56, -2.49, 0.49, 0.25, 0.04).rotation.x = -0.21;
+  const shade = material('#fae3ac',.61);
+  shade.emissive.set('#ffba63').multiplyScalar(1.55);
+  mesh(trim,new T.CylinderGeometry(.18,.2,.048,16),brass,0,1.17,-2.65);
+  mesh(trim,new T.CylinderGeometry(.031,.043,.54,10),brass,0,1.45,-2.65);
+  mesh(trim,new T.CylinderGeometry(.15,.265,.27,16),shade,0,1.80,-2.65);
+  mesh(trim,new T.CylinderGeometry(.16,.16,.026,16),brass,0,1.94,-2.65);
   for (const s of [-1, 1]) {
     const x = s * (width / 2 - 0.34);
     box(trim, wood, x, 0.94, -1.72, 0.53, 1.88, 3.32);

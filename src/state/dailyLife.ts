@@ -127,6 +127,7 @@ export function cook(s: GameState, index: number): GameState {
   return {
     ...s,
     fridgeStock,
+    lastCookedAt: Date.now(),
     portions: { ...s.portions, [name]: { hunger, energy, happiness: 6, drink: false } },
     electricMeter: power ? s.electricMeter : +(s.electricMeter - 0.18).toFixed(2),
   };
