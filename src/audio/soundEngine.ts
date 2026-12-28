@@ -21,6 +21,28 @@ class SoundEngine {
     return this.ctx;
   }
 
+  // Short original festival cue. Damped delay lines model plucked strings.
+  public playLanterns(){
+    const ctx=this.ensureContext()
+    if(!ctx)return
+    const now=ctx.currentTime
+    const chords=[[50,57,64,66,69],[47,54,62,69,71],[43,55,59,62,69],[45,52,61,64,71],[50,57,62,66,76]]
+    chords.forEach((chord,bar)=>chord.forEach((midi,i)=>{
+      const period=Math.round(ctx.sampleRate/(440*Math.pow(2,(midi-69)/12)))
+      const sample=ctx.createBuffer(1,Math.round(ctx.sampleRate*2.8),ctx.sampleRate)
+      const a=sample.getChannelData(0)
+      for(let j=0;j<period;j++)a[j]=Math.random()*2-1
+      for(let j=period;j<a.length;j++)a[j]=.497*(a[j-period]+a[j-period+1])
+      const t=now+bar*1.34+i*(bar===4?.055:.166)
+      const g=ctx.createGain(),source=ctx.createBufferSource()
+      source.buffer=sample
+      g.gain.setValueAtTime(.001,t)
+      g.gain.linearRampToValueAtTime(this.volume*(.16+bar*.033),t+.009)
+      g.gain.exponentialRampToValueAtTime(.0001,t+2.72)
+      source.connect(g).connect(ctx.destination);source.start(t)
+    }))
+  }
+
   public playClick() {
     const ctx = this.ensureContext();
     if (!ctx) return;

@@ -9,7 +9,7 @@ import type { GameState } from '../types/game';
 
 const clamp = T.MathUtils.clamp,
   smooth = T.MathUtils.smoothstep;
-function pet(cat: boolean, tint: string) {
+export function pet(cat: boolean, tint: string) {
   const root = new T.Group(),
     g = group(root),
     head = group(g, 0, 0.49, 0.31),

@@ -1,3 +1,4 @@
+import {neighbourPrice} from '../state/almanac';
 import {fare,startFare,shiftPay,nearCourierStop,rate,rank} from '../state/work';
 import {depleted} from '../state/dailyLife';
 import {groceryPacks,groceryOrder} from '../state/dailyLife';
@@ -2191,11 +2192,11 @@ export const ScranAppView: React.FC<UpgradedAppProps> = ({
             {!state.hasKeys && <p>Collect your keys at Hopkins first.</p>}
             <details className="mt-2"><summary className="font-bold cursor-pointer">Pennyfields groceries · delivery included</summary>
               {groceryPacks.map((pack,i)=><button key={pack.name} disabled={!!state.activeScranOrder||!state.hasKeys} className="disabled:opacity-50 text-left bg-white mt-2 p-2 rounded-xl w-full" onClick={()=>{
-                if(!adjustMoney(-pack.price,pack.name+' · grocery delivery'))return;
-                const order=groceryOrder(i);
+                if(!adjustMoney(-neighbourPrice(state,pack.price),pack.name+' · grocery delivery'))return;
+                const order={...groceryOrder(i),total:neighbourPrice(state,pack.price)};
                 updateState(p=>({...p,activeScranOrder:order}));
                 pushToast('Groceries ordered for '+state.currentHomeAddress,'green','🛵');
-              }}><b>{pack.name} · £{pack.price.toFixed(2)} cash</b><br/>{Object.entries(pack.items).map(([key,n])=>n+'× '+key).join(', ')}</button>)}
+              }}><b>{pack.name} · £{neighbourPrice(state,pack.price).toFixed(2)} cash</b><br/>{Object.entries(pack.items).map(([key,n])=>n+'× '+key).join(', ')}</button>)}
             </details>
           </section>
           {/* 18+ ID Card Verification Modal */}

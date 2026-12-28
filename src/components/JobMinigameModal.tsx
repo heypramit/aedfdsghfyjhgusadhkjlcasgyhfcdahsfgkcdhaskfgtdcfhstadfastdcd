@@ -12,6 +12,7 @@ export type JobMinigameKind =
   | 'business_counter';
 
 export interface JobMinigameResult {
+  shiftHour?:number;
   stars: number;
   tips: number;
   served: number;

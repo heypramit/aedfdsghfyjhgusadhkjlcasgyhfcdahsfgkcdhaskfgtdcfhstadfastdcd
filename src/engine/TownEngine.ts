@@ -1,3 +1,5 @@
+import {almanacWorld,writingDesk} from './almanacWorld';
+import {storm as blackout,festival} from '../state/almanac';
 import {neighbourhood} from './neighbourhood';
 import {solidsIn,roomSeats,chair,pondSeat,homeDetails} from './rooms';
 import { Avatar } from './character/avatar';
@@ -1808,6 +1810,7 @@ export class KettleTownEngine {
   private surfaces=new Surfaces();
   private nature!:ReturnType<typeof grove>;
   private garden!:ReturnType<typeof flowerGarden>;
+  private tale?:ReturnType<typeof almanacWorld>;
   private film:Cinema;
   private hob:THREE.Vector3|null=null;
   private glass = windowGlass();
@@ -5131,6 +5134,7 @@ export class KettleTownEngine {
   public checkTrafficCollision(px: number, pz: number): { driverName: string; carName: string; speed: number } | null {
     if (this.stateSnapshot.scene !== 'outdoors') return null;
     for (const tc of this.trafficCars) {
+      if(!tc.mesh.visible)continue;
       const cx = tc.mesh.position.x;
       const cz = tc.mesh.position.z;
       const d = Math.hypot(px - cx, pz - cz);
@@ -5167,6 +5171,7 @@ export class KettleTownEngine {
     let hitSpeed = 0;
 
     for (const tc of this.trafficCars) {
+      if(!tc.mesh.visible)continue;
       const cx = tc.mesh.position.x;
       const cz = tc.mesh.position.z;
       const isBus = tc.carName.toLowerCase().includes('bus');
@@ -5865,6 +5870,7 @@ export class KettleTownEngine {
           this.interiorGroup.add(starter);
         }
 
+        if(state.almanac&&layout.floor===0&&activePropId==='home_13')writingDesk(this.interiorGroup);
         // Player's placed furniture for the active floor (ground floor = 0, upstairs = 1)
         state.furniturePlaced
           .filter((f) => f.zone === 'home' && (f.floor ?? 0) === layout.floor)
@@ -6411,7 +6417,7 @@ export class KettleTownEngine {
       this.abraMesh.visible = state.abraRescued && state.hour >= 8 && state.hour <= 20;
       this.abraMesh.position.set(homeB.doorX + 0.3, 0.12, homeB.doorZ - 1.4);
 
-      this.movingVanMesh.visible = state.phase === 'cutscene' || (!!state.movingBooking && state.day === state.movingBooking.movingDay);
+      this.movingVanMesh.visible = (state.phase === 'cutscene'&&!state.almanac) || (!!state.movingBooking && state.day === state.movingBooking.movingDay);
 
       // Kettlenet Broadband Engineer Visit Van + Dev NPC parked outside current home
       this.kettlenetVisitGroup.visible = !!state.kettleNet?.engineerVisitActive;
@@ -6878,13 +6884,13 @@ export class KettleTownEngine {
     const showSnow = state.weather === 'Snowy';
     this.snowCapMeshes.forEach((s) => (s.visible = showSnow));
 
-    winterTree=this.xmasGroup.visible = state.season === 'Winter' || state.festiveOverride === 'christmas';
+    winterTree=this.xmasGroup.visible = festival(state)||state.season === 'Winter' || state.festiveOverride === 'christmas';
     this.summerGroup.visible = state.season === 'Summer';
     this.autumnGroup.visible = state.season === 'Autumn' || state.festiveOverride === 'halloween' || state.festiveOverride === 'bonfire';
     this.springGroup.visible = state.season === 'Spring' || state.festiveOverride === 'easter';
 
     const wantMode =
-      state.weather === 'Snowy'
+      festival(state)||state.weather === 'Snowy'
         ? 'snow'
         : state.weather === 'Rainy' || state.weather === 'Stormy'
         ? 'rain'
@@ -6961,6 +6967,8 @@ export class KettleTownEngine {
   private updateAnimations(dt: number) {
     const state = this.stateSnapshot;
     const nowSec = performance.now() * 0.001;
+    if(state.almanac&&!this.tale)this.tale=almanacWorld(this.outdoorsGroup);
+    this.tale?.animate(state,nowSec,dt);
 
     // 1. Smooth 60 FPS Kindlewick Cabs interpolation (eliminates 500ms tick stutter!)
     if (state.activeTaxi && this.taxiMesh.visible) {
@@ -7496,6 +7504,7 @@ export class KettleTownEngine {
       };
 
       this.trafficCars.forEach((tc, tcIdx) => {
+        if(blackout(state)){tc.mesh.visible=false;return}
         // Thin out civilian traffic late at night while keeping Kindlewick Police Patrols visibly cruising with flashing lightbars!
         if (tc.kind === 'police') {
           tc.mesh.visible = true;
@@ -7737,6 +7746,7 @@ export class KettleTownEngine {
     window.removeEventListener('resize', this.handleResize);
     this.glass.dispose();
     this.busPoster.dispose();
+    this.tale?.dispose();
     this.film.dispose();
     this.nature.dispose();
     this.garden.geometry.dispose();

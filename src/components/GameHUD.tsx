@@ -812,7 +812,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         );
       })()}
 
-      {objectiveText && !decoratingMode && !isDrivingVehicle && !state.seatedAt && (
+      {!state.almanac && objectiveText && !decoratingMode && !isDrivingVehicle && !state.seatedAt && (
         <div className="fixed bottom-52 sm:bottom-5 landscape:bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full bg-[#112d29]/90 border border-white/25 text-white shadow-lg px-4 py-2.5 text-xs font-bold max-w-[56vw] w-max">
           <Crosshair size={15} className="text-amber-300 shrink-0"/>{objectiveText}
         </div>

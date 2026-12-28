@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX, ArrowRight, Play, Sparkles, Compass, Smartphone, KeyRound } from 'lucide-react';
+import {Arrival} from './Arrival';
 import { GamePhase } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
 
 interface LoadingAndTitleProps {
+  campaign?:boolean;
   phase: GamePhase;
   hasExistingSave: boolean;
   savedMode?: 'normal' | 'sandbox';
@@ -17,7 +19,7 @@ interface LoadingAndTitleProps {
 }
 
 export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
-  phase,
+  phase,campaign,
   hasExistingSave,
   savedMode,
   muted,
@@ -30,7 +32,8 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
 }) => {
   const [loadPct, setLoadPct] = useState(0);
   const [cutsceneStep, setCutsceneStep] = useState(0);
-  const [selectedMode, setSelectedMode] = useState<'normal' | 'sandbox'>(hasExistingSave ? savedMode ?? 'normal' : 'sandbox');
+  const [confirmNew, setConfirmNew] = useState(false);
+  const [selectedMode, setSelectedMode] = useState<'normal' | 'sandbox'>(hasExistingSave ? savedMode ?? 'normal' : 'normal');
   const onFinishLoadingRef = useRef(onFinishLoading);
   const onFinishCutsceneRef = useRef(onFinishCutscene);
   onFinishLoadingRef.current = onFinishLoading;
@@ -58,7 +61,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
 
   // Moving Day Cutscene script
   useEffect(() => {
-    if (phase !== 'cutscene') return;
+    if (phase !== 'cutscene'||campaign) return;
     setCutsceneStep(0);
     const t1 = window.setTimeout(() => setCutsceneStep(1), 2400);
     const t2 = window.setTimeout(() => setCutsceneStep(2), 5200);
@@ -68,7 +71,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
       clearTimeout(t2);
       clearTimeout(t3);
     };
-  }, [phase]);
+  }, [phase,campaign]);
 
   if (phase === 'loading') {
     return (
@@ -130,7 +133,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
               KINDLEWICK
             </h1>
             <p className="text-sm text-[#4b5563] mt-2 font-medium">
-              A cosy life in a small British town. £60 in your pocket, Monday rent due next week.
+              {selectedMode==='normal'?'Clara left you a house, six missing pages and 42 days to save the street.':'Build a life in Kindlewick at your own pace.'}
             </p>
 
             {/* Game Mode Selector: Normal Authentic Life vs Creative Sandbox Studio */}
@@ -139,7 +142,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  setSelectedMode('normal');
+                  setConfirmNew(false);setSelectedMode('normal');
                 }}
                 className={`p-3 rounded-xl border-2 transition cursor-pointer ${
                   selectedMode === 'normal'
@@ -148,7 +151,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-black text-[#1a1f24]">Normal Mode</span>
+                  <span className="text-xs font-black text-[#1a1f24]">The Almanac</span>
                   <span
                     className={`w-2.5 h-2.5 rounded-full ${
                       selectedMode === 'normal' ? 'bg-[#22543d]' : 'bg-[#cbd5e1]'
@@ -156,7 +159,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
                   />
                 </div>
                 <p className="text-[10px] text-[#525b66] mt-1 leading-snug font-medium">
-                  Authentic life sim. Earn your keep, pay rent &amp; bills. No sandbox menu.
+                  Story mode · £120, a brass key and a £3,200 lien.
                 </p>
               </button>
 
@@ -164,7 +167,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  setSelectedMode('sandbox');
+                  setConfirmNew(false);setSelectedMode('sandbox');
                 }}
                 className={`p-3 rounded-xl border-2 transition cursor-pointer ${
                   selectedMode === 'sandbox'
@@ -202,7 +205,8 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
               <button
                 onClick={() => {
                   soundEngine.playClick();
-                  onStartNew(selectedMode);
+                  if(hasExistingSave&&!confirmNew){setConfirmNew(true);return;}
+                  setConfirmNew(false);onStartNew(selectedMode);
                 }}
                 className={`w-full py-3.5 px-5 rounded-xl font-bold text-base shadow-md flex items-center justify-center gap-2 transition cursor-pointer ${
                   hasExistingSave
@@ -215,7 +219,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
                 }`}
               >
                 <Sparkles className="w-4 h-4" />
-                {hasExistingSave
+                {hasExistingSave&&confirmNew ? 'Replace saved life and start again?' : hasExistingSave
                   ? `Move in · ${selectedMode === 'sandbox' ? 'Sandbox' : 'Normal'}`
                   : `Move in (${selectedMode === 'sandbox' ? 'Sandbox Studio' : 'Normal Mode'})`}
               </button>
@@ -233,6 +237,7 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
   }
 
   if (phase === 'cutscene') {
+    if(campaign)return <Arrival done={onFinishCutscene}/>
     const captions = [
       'Dougie parks the removal van outside 13 Kindlewick. Just two boxes and a folding chair.',
       'Maureen from number 11 waves from her step: "Welcome to the street, love!"',
@@ -330,9 +335,9 @@ export const LoadingAndTitle: React.FC<LoadingAndTitleProps> = ({
                 <KeyRound className="w-5 h-5" />
               </div>
               <div>
-                <p className="font-bold text-[#1a1f24]">First job: collect your keys</p>
+                <p className="font-bold text-[#1a1f24]">{campaign?'First stop · Clara’s house':'First job · Collect your keys'}</p>
                 <p className="text-xs text-[#4b5563] mt-0.5">
-                  Press <strong>M</strong> for the map. Follow the blue rings to <strong>Hopkins Lettings</strong> on the High Street to pick up the keys for 13 Kindlewick.
+                  {campaign?'Arthur gave you the key. Follow the route to No. 13 and press E to enter. Open the Almanac with J or tap the green book to read the desk page, track leads and pay the council.':'Press M for the map. Follow the blue rings to Hopkins Lettings on the High Street to pick up your keys.'}
                 </p>
               </div>
             </div>

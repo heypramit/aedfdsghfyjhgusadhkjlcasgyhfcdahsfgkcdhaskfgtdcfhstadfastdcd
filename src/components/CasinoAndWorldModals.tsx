@@ -1,3 +1,4 @@
+import {neighbourPrice} from '../state/almanac';
 import React, { useEffect, useState } from 'react';
 import {
   X,
@@ -528,7 +529,7 @@ export const PetrolStationModal: React.FC<PetrolStationModalProps> = ({
 
   if (!isOpen || !vehicle) return null;
 
-  const pricePerLitre = state.fuelPricePerLitre ?? 1.46;
+  const pricePerLitre = neighbourPrice(state,state.fuelPricePerLitre ?? 1.46);
   const currentFuel = vehicle.fuel ?? 100;
   const tankCapacity = vehicle.category === 'moped' ? 12 : vehicle.category === 'motorcycle' ? 18 : vehicle.category === 'van' ? 68 : 48;
   const missingLitres = Math.max(0, Math.round(((100 - currentFuel) / 100) * tankCapacity * 10) / 10);
