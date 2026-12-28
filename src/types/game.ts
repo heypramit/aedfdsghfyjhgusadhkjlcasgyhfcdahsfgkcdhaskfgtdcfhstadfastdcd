@@ -170,6 +170,7 @@ export interface JobProgress {
 }
 
 export interface ActiveShift {
+  express?: boolean;
   jobId: string;
   title: string;
   startedHour: number;
@@ -815,6 +816,7 @@ export interface StreetNpcProfile {
 export type TrainModelId = 'coastway_170' | 'intercity_225' | 'heritage_dmu';
 
 export interface GameState {
+  almanac?: import('../state/almanac').Almanac;
   phase: GamePhase;
   gameMode?: 'normal' | 'sandbox';
   character: CharacterConfig;

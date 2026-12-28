@@ -455,6 +455,7 @@ export const PROPERTY_CATALOG: PropertyBlueprintDef[] = [
 ];
 
 export function resolveHomeBuildingId(homeId: string): string {
+  if(homeId==='clara_loft')return 'home_13';
   const match = PROPERTY_CATALOG.find((p) => p.id === homeId || p.worldBuildingId === homeId);
   return match ? match.worldBuildingId : homeId;
 }

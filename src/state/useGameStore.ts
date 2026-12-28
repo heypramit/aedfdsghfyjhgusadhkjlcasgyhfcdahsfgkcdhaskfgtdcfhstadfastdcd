@@ -1,3 +1,4 @@
+import {begin,progressClock,storm,festival} from './almanac';
 import {storyMessages} from './story';
 import {advanceOrder,vitalStep} from './dailyLife';
 import { checkIn, WALK_REWARD, WALK_STOPS } from '../data/townWalk';
@@ -703,7 +704,14 @@ export function useGameStore(paused = false) {
     const s = customState || stateRef.current;
     try {
       const toSave = { ...s, lastSavedAt: Date.now() };
-      localStorage.setItem(SAVE_KEY, JSON.stringify(toSave));
+      // Prefer losing an old gallery preview over losing a forty-day campaign.
+      for(;;){
+        try{localStorage.setItem(SAVE_KEY, JSON.stringify(toSave));break}
+        catch(error){
+          if(!toSave.photos.length)throw error;
+          toSave.photos=toSave.photos.slice(0,-1);
+        }
+      }
       setHasExistingSave(true);
       return true;
     } catch {
@@ -1094,7 +1102,7 @@ export function useGameStore(paused = false) {
 
       if (sleeping) {
         const comfort = calculateHomeComfort(prev);
-        const recoveryRate = 12 + comfort * 2.4;
+        const recoveryRate = 12 + comfort * 2.4 + (prev.almanac?.market&&prev.almanac.trust>=45?3:0);
         energy = Math.min(100, prev.energy + hoursElapsed * recoveryRate);
         hoursWithoutSleep = 0;
         const elapsed = sleeping.elapsedHours + hoursElapsed;
@@ -1584,9 +1592,11 @@ export function useGameStore(paused = false) {
           }
         }
 
+        if(prev.almanac&&weeklyRent>0&&!bills.some(b=>b.category==='rent'))bills.push({id:'bill_rent',title:'Weekly Rent',provider:'Hopkins',category:'rent',amount:weeklyRent,dueDay:nextDay+7,autoPay:true,status:'upcoming',lateFee:0});
         bills=bills.map(b=>b.category==='rent'?{...b,title:'Weekly Rent · '+currentHomeAddress,amount:weeklyRent}:b);
         // Daily Bills check: AutoPay or Late Fees if unpaid past dueDay
         bills = bills.map((b) => {
+          if(prev.almanac&&b.category==='rent'&&b.status==='paid'&&nextDay>=b.dueDay)b={...b,status:'upcoming'};
           if (b.status === 'paid') {
             if (nextDay >= b.dueDay) {
               return { ...b, status: 'upcoming' as const, dueDay: nextDay + 7, lateFee: 0 };
@@ -1693,7 +1703,7 @@ export function useGameStore(paused = false) {
 
           // Monday weekly rent (if renting)
           const ownsCurrent = prev.ownedProperties.some((p) => p.propertyId === currentHomeId);
-          if (!ownsCurrent && !prev.sandbox.noRentOrPowerCuts) {
+          if (!ownsCurrent && !prev.sandbox.noRentOrPowerCuts && !prev.almanac) {
             if (prev.rentPaidAhead) {
               creditScore = Math.min(999, creditScore + 5);
             } else if (cash >= weeklyRent) {
@@ -1867,7 +1877,11 @@ export function useGameStore(paused = false) {
       };
       const targetHappy = calculateLifestyleHappiness(nextStateDraft);
       nextStateDraft.happiness = Math.min(100, Math.max(5, Math.round(prev.happiness * 0.85 + targetHappy * 0.15)));
-      return nextStateDraft;
+      const progressed=progressClock(prev,nextStateDraft);
+      if(storm(progressed))return {...progressed,weather:'Stormy'};
+      if(festival(progressed))return {...progressed,weather:'Snowy'};
+      if(storm(prev)||festival(prev))return {...progressed,weather:'Cloudy'};
+      return progressed;
     });
   }, [pushToast, saveNow]);
 
@@ -2177,6 +2191,7 @@ export function useGameStore(paused = false) {
     checkStory(infinityUnlocked, 'st_infinity');
     checkStory(s.currentHomeId === 'prop_villa_5bhk' || s.currentHomeId === 'prop_estate_7bhk', 'st_villa');
 
+    if(s.almanac)candidateStorySteps.length=0;
     if (candidateGoals.length === 0 && candidateStorySteps.length === 0) return;
 
     const allObjectives = STORY_CHAPTERS.flatMap((c) => c.objectives);
@@ -2379,7 +2394,8 @@ export function useGameStore(paused = false) {
 
   // Start a new life (Normal authentic mode OR Creative Sandbox mode)
   const startNewLife = useCallback((char?: CharacterConfig, mode: 'normal' | 'sandbox' = 'normal') => {
-    const fresh = createInitialState();
+    const initial = createInitialState();
+    const fresh = mode==='normal'?begin(initial):initial;
     if (char) fresh.character = char;
     fresh.gameMode = mode;
     fresh.settings.sandboxEnabled = mode === 'sandbox';

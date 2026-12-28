@@ -1,3 +1,5 @@
+import {storyService} from '../state/almanac';
+import {portionsFor,canCook} from '../state/dailyLife';
 import {depleted} from '../state/dailyLife';
 import {wages} from '../state/work';
 import {JOB_DEFINITIONS} from '../data/worldData';
@@ -274,6 +276,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
 
     adjustMoney(totalPay, `Shift pay: ${title}`);
     updateState((prev) => {
+      prev=storyService(prev,jobId,res.served,res.shiftHour??state.hour);
       const jp = prev.jobs[jobId] || { id: jobId, shiftsDone: 0, rankIndex: 0, hired: true, workedTodayCount: 0, totalEarned: 0 };
       const shiftsDone = jp.shiftsDone + Number(complete);
       const rankIndex = shiftsDone >= 5 ? 2 : shiftsDone >= 2 ? 1 : 0;
@@ -469,14 +472,14 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                   updateState(prev=>eat(prev,key));onClose();pushToast(key+' · one serving','green',item.drink?'☕':'🍽️');
                 }}><b>{item.drink?'Drink':'Eat'} {key} · ×{state.fridgeStock[key]}</b><br/>+{Math.round(item.hunger)} food · +{Math.round(item.energy)} energy</button>)}
               <p className="text-xs text-slate-600">Order takeaway or groceries in Scran. Cooking uses one of each ingredient and saves a portion in the fridge.</p>
-              <div className="space-y-2">{recipes.map(([name,needs,food,energy],i)=>
+              <div className="space-y-2">{recipes.map(([name,needs,food,energy],i)=>canCook(state,i)&&
                 <button key={name} disabled={needs.some(n=>!state.fridgeStock[n])}
                 className="w-full text-left bg-white p-3 border rounded-xl border-stone-300 disabled:opacity-65 enabled:hover:border-emerald-800"
                 onClick={()=>{
                   if(!state.hasDirectDebitElectric&&state.electricMeter<.18&&!state.sandbox.noRentOrPowerCuts){pushToast('Top up the electricity meter first.','red');return;}
                   soundEngine.playKettleBoil(); updateState(prev=>cook(prev,i));pushToast(name+' is ready in the fridge.','green','🍳');
                 }}>
-                  <b>Cook {name} · +{food} food, +{energy} energy</b><br/>
+                  <b>Cook {name} ×{portionsFor(state,i)} · +{food} food, +{energy} energy</b><br/>
                   {needs.map(n=><span key={n} className={'mr-2 text-xs '+(state.fridgeStock[n]?'text-emerald-800':'text-red-800')}>{state.fridgeStock[n]?'✓ ':'Need '}{n}</span>)}
                 </button>)}</div>
               <button className="w-full py-2.5 rounded-xl bg-stone-200 font-semibold" onClick={()=>{
@@ -765,14 +768,14 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                   setActiveWorkMinigame({
                     jobId: 'cafe_rosa',
                     kind: 'cafe_rosa',
-                    title: 'Café Rosa Table Service',
+                    title: 'Café Rosa · Hopkins counter',
                     subtitle: 'Take orders, brew & serve customers before patience runs out!',
                     basePay: 34,
                   });
                 }}
                 className="w-full py-3.5 rounded-xl bg-[#22543d] text-white font-extrabold cursor-pointer"
               >
-                Work a waiter shift for Rosa (£34 + live tips)
+                Work for Rosa · Hopkins counter (£34 + tips)
               </button>
             </div>
           </>

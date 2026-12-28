@@ -77,6 +77,10 @@ export const pondSeat: SeatTarget = {
 export function feedDucks(s: GameState): GameState {
   if (s.scene !== 'outdoors' || s.vehicleMode !== 'foot') return s;
   const { x, z, heading } = pondSeat;
+  // The duck bread tin refills each morning. Further visits still calm the player.
+  if(s.almanac&&!s.almanac.verdict&&s.almanac.duckDay!==s.day){
+    s={...s,energy:Math.min(100,s.energy+8),almanac:{...s.almanac,duckDay:s.day,trust:Math.min(100,s.almanac.trust+1)}};
+  }
   return {
     ...s,
     seatedAt: { ...pondSeat, returnPos: s.seatedAt?.returnPos ?? s.playerPos },

@@ -1,3 +1,5 @@
+import {AlmanacSummary} from './Almanac';
+import {neighbourPrice,subject,subjects} from '../state/almanac';
 import {fullTime,rate} from '../state/work';
 import React, { useState } from 'react';
 import {
@@ -246,7 +248,7 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
         </button>
 
         {/* 5-Chapter Storyline Tracker (Mum, Dad, Liam & Every Friend) */}
-        {(() => {
+        {state.almanac?<AlmanacSummary state={state}/>: (() => {
           const curChap = STORY_CHAPTERS.find((c) => c.chapter === state.storyChapter) || STORY_CHAPTERS[0];
           return (
             <div className="bg-white rounded-2xl p-3.5 border-2 border-[#22543d]/25 space-y-2 shadow-sm">
@@ -783,7 +785,7 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
                   </div>
                   <button
                     onClick={() => {
-                      if (!adjustMoney(-item.price, `Doorstep: ${item.name}`)) return;
+                      if (!adjustMoney(-neighbourPrice(state,item.price), `Doorstep: ${item.name}`)) return;
                       if (item.id === 'new_bike') {
                         updateState((prev) => ({ ...prev, hasBike: true }));
                         pushToast('Your new Kindlewick Town Bicycle is parked outside your door!', 'green', '🚲');
@@ -809,7 +811,7 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
                     }}
                     className="px-3 py-1.5 rounded-xl bg-[#22543d] text-white text-xs font-extrabold shrink-0 cursor-pointer"
                   >
-                    {formatGBP(item.price)}
+                    {formatGBP(neighbourPrice(state,item.price))}
                   </button>
                 </div>
               ))}
@@ -1186,6 +1188,7 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
   }
 
   if (appId === 'camera') {
+    const view=subject(state);
     return (
       <div className="p-4 space-y-3 text-sm">
         <button
@@ -1194,6 +1197,10 @@ export const PhoneApps: React.FC<PhoneAppsProps> = ({
         >
           <Camera className="w-5 h-5" /> Snap a photo of Kindlewick
         </button>
+        {state.almanac?.camera&&<div className="bg-[#f4ecd5] rounded-xl p-3 text-xs text-[#1b493b]">
+          <b>Clara’s film camera · {state.almanac.photos.length*10} heritage points</b>
+          {!state.almanac.verdict&&<p className="mt-1">{view?subjects[view]+(state.almanac.photos.includes(view)?' · On file':' · New evidence, £24'):'Look for the pond, the station or the morning bus queue. Stand on foot to take a heritage photo.'}</p>}
+        </div>}
         <p className="text-xs font-extrabold uppercase text-[#525b66]">Camera Roll ({state.photos.length})</p>
         <div className="grid grid-cols-2 gap-2">
           {state.photos.map((ph) => (

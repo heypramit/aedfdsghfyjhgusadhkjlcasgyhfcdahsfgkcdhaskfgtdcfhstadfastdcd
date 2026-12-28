@@ -2,6 +2,7 @@ import type { GameState, ActiveShift } from '../types/game';
 import { TOWN_BUILDINGS, formatTime } from '../data/worldData';
 import { computeRoadRoute, snapPointToRoad } from '../data/systemsData';
 import { depleted } from './dailyLife';
+import {storyRoute} from './almanac';
 const money = (v: number) => Math.round(v * 100) / 100;
 export const rank = (n: number) => (n >= 5 ? 2 : n >= 2 ? 1 : 0);
 export const fullTime = [
@@ -60,16 +61,18 @@ export function fare(s: GameState): ActiveShift {
     ['Gary', 'quay_market', 'kettleby_station'],
     ['Claire', 'hopkins_lettings', 'grand_casino'],
   ];
+  const premium=s.almanac?.deal&&s.ownedVehicles.some(v=>v.id==='clara_rascal')
+  if(premium)requests.push(['Arthur','quay_market','bus_stop_station'])
   const [passenger, from, to] = requests[(s.jobs.kettle_cabs.shiftsDone + s.day - 1) % requests.length];
   const a = curb(from, 'pickup', 'Pick up ' + passenger),
     b = curb(to, 'drop', 'Drop off ' + passenger);
   const distance = computeRoadRoute(a.x, a.z, b.x, b.z, true).distanceM;
   return {
     jobId: 'kettle_cabs',
-    title: passenger + ' · ' + TOWN_BUILDINGS.find((x) => x.id === to)!.name,
+    title: (premium?'Premium · ':'')+passenger + ' · ' + TOWN_BUILDINGS.find((x) => x.id === to)!.name,
     progress: 0,
     target: 2,
-    earningsBase: money((9 + distance * 0.032) * (s.hour >= 21 || s.hour < 6 ? 1.4 : 1)),
+    earningsBase: money((premium?1.5:1)*(9 + distance * 0.032) * (s.hour >= 21 || s.hour < 6 ? 1.4 : 1)),
     bonus: 4,
     rideScore: 100,
     startedHour: s.hour,
@@ -100,7 +103,7 @@ export function startFare(s: GameState, offer: ActiveShift): GameState {
   };
 }
 export const shiftPay = (s: GameState, sh: ActiveShift) =>
-  money(sh.earningsBase * rate(s, sh.jobId) + (sh.bonus * sh.rideScore) / 100);
+  money(sh.earningsBase * (sh.express?1:rate(s, sh.jobId)) + (sh.bonus * sh.rideScore) / 100);
 export function atStop(s: GameState) {
   const sh = s.activeShift,
     stop = sh?.stops?.find((n) => !n.done);
@@ -121,6 +124,7 @@ export function visitStop(s: GameState, expected: number): GameState {
   const sh = s.activeShift,
     stop = atStop(s);
   if (!sh || !stop || sh.progress !== expected) return s;
+  if(sh.express&&(s.almanac?.lastStart!==s.day||s.hour>=18))return s;
   const stops = sh.stops!.map((t) => (t === stop ? { ...t, done: true } : t));
   const next = stops.find((t) => !t.done);
   const energy = s.sandbox.infiniteEnergy ? 100 : Math.max(0, s.energy - 1.9);
@@ -135,7 +139,7 @@ export function visitStop(s: GameState, expected: number): GameState {
     id = sh.jobId,
     jp = s.jobs[id],
     n = jp.shiftsDone + 1;
-  return {
+  return storyRoute({
     ...s,
     energy,
     activeShift: null,
@@ -166,5 +170,5 @@ export function visitStop(s: GameState, expected: number): GameState {
         totalEarned: money(jp.totalEarned + pay),
       },
     },
-  };
+  }, id,sh.express);
 }

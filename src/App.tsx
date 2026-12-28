@@ -50,11 +50,15 @@ import {
 import { PARK_MARKET_STALLS, ParkStallDefinition } from './data/kindlewickSystems';
 import { EXTRA_FURNITURE_CATALOG, resolveHomeBuildingId } from './data/extendedData';
 import { OwnedVehicle, PaymentMethod, SceneMode, UsedCarListing } from './types/game';
+import {Almanac,JournalButton,endings} from './components/Almanac';
+import {photograph,subject,subjects} from './state/almanac';
 import { soundEngine } from './audio/soundEngine';
 
 export default function App() {
   const [mirrorWardrobeMode, setMirrorWardrobeMode] = useState<null | 'mirror' | 'wardrobe' | 'studio'>(null);
-  const [paused, setPaused] = useState(false);
+  const [pauseMenu, setPaused] = useState(false);
+  const [journal,setJournal]=useState(false);
+  const paused=pauseMenu||journal;
   const {
     state,
     stateRef,
@@ -1344,6 +1348,10 @@ export default function App() {
           return { label: 'Go back outside', onTrigger: stepOutside };
         }
 
+        if(state.almanac && state.currentHomeId==='home_13' && state.currentFloor===0 && Math.hypot(px+1.56,pz-3.54)<1.2){
+          return {label:'Clara’s Almanac',onTrigger:()=>{clearInput();setJournal(true)}};
+        }
+
         // Near South Exit Doormat (ground floor only)
         if (state.currentFloor === 0 && pz > layout.maxZ - 1.8 && Math.abs(px) < 2.2) {
           return { label: 'Step outside', onTrigger: stepOutside };
@@ -1873,6 +1881,18 @@ export default function App() {
       }
     }
 
+    if(state.almanac && !state.almanac.verdict && state.vehicleMode==='foot'&&!state.seatedAt){
+      const openStory=()=>{clearInput();setJournal(true)};
+      if(state.day>=17&&state.almanac.choice==='pending'&&Math.hypot(px+32.65,pz-16.25)<1.1)
+        return {label:'Talk · Mr Vance',onTrigger:openStory};
+      if(state.day>=8&&!state.almanac.dog&&Math.hypot(px+15.8,pz-20.5)<1.4)
+        return {label:'Meet Pepper',onTrigger:openStory};
+      if(state.day>=36&&state.day<=42&&state.almanac.paid>=3200&&closestB?.id==='kettleby_town_hall')
+        return {label:'Lantern hearing',onTrigger:openStory};
+      if(Math.hypot(px-55,pz+30)<1.3)
+        return {label:'Buyout notice',onTrigger:openStory};
+    }
+
     // === OUTDOORS: NAMED WALKING STREET CITIZENS ===
     const nearStreetNpc = engineRef.current?.getNearestStreetNpc(px, pz);
     if (nearStreetNpc && (!closestB || nearStreetNpc.dist < bestD)) {
@@ -2377,6 +2397,10 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (stateRef.current.phase !== 'playing' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if(journal){
+        if(e.code==='Escape'||(e.code==='KeyJ'&&!(e.target instanceof HTMLInputElement)))setJournal(false);
+        return;
+      }
       if (e.code === 'Escape' && !e.repeat) {
         e.preventDefault();
         clearInput();
@@ -2393,6 +2417,9 @@ export default function App() {
         e.target instanceof HTMLSelectElement || e.repeat || activeModal || mirrorWardrobeMode ||
         casinoOpen || petrolVehicle || inspectUsedCar || activeParkStall || showerActive ||
         xmasLightsEditorOpen || shopTillOpen || pizzaCutOrder) return;
+      if(e.code==='KeyJ'&&stateRef.current.almanac&&!phoneOpen&&!stateRef.current.sleeping&&!decoratingMode){
+        clearInput();setJournal(true);return
+      }
       if (e.code === 'Tab' || e.code === 'KeyP') {
         e.preventDefault();
         clearInput();
@@ -2452,10 +2479,33 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('wheel', onWheel);
     };
-  }, [activeModal, contextAction, phoneOpen, activePhoneApp, stateRef, paused, openMap, toggleView, clearInput,
+  }, [activeModal, contextAction, phoneOpen, activePhoneApp, stateRef, paused,journal, openMap, toggleView, clearInput,
     mirrorWardrobeMode, casinoOpen, petrolVehicle, inspectUsedCar, activeParkStall, showerActive, xmasLightsEditorOpen,
     shopTillOpen, pizzaCutOrder, decoratingMode]);
 
+  const lastPayment=useRef(state.almanac?.paid);
+  useEffect(()=>{
+    const paid=state.almanac?.paid;
+    if(paid && paid!==lastPayment.current && !state.almanac?.verdict && !saveNow())
+      pushToast('Could not save the payment. Check browser storage.','red');
+    lastPayment.current=paid;
+  },[state.almanac?.paid,state.almanac?.verdict,saveNow,pushToast]);
+  const lastEntry=useRef<string>('');
+  const entry=state.almanac?.entries[0]
+  useEffect(()=>{
+    if(!entry||state.phase!=='playing')return;
+    const key=entry.day+entry.text;
+    if(lastEntry.current&&key!==lastEntry.current){
+      pushToast(entry.who+' · '+entry.text,'charcoal','📖');
+      if(!saveNow())pushToast('Could not save the Almanac. Check browser storage.','red')
+      if(state.almanac?.grace===52&&entry.day===43&&entry.who==='Arthur, Tully & Maureen')setJournal(true);
+      if(state.almanac?.verdict&&entry.who==='Town Hall'){
+        if(state.settings.sfxEnabled)soundEngine.playLanterns()
+        setJournal(true)
+      }
+    }
+    lastEntry.current=key
+  },[entry,state.phase,pushToast,saveNow])
   // Camera app real WebGL screenshot
   const handleCapturePhoto = useCallback(() => {
     setPhoneOpen(false);
@@ -2463,12 +2513,10 @@ export default function App() {
       const dataUrl = engineRef.current?.captureScreenshot();
       if (dataUrl) {
         soundEngine.playClick();
+        const shot=subject(stateRef.current)
         updateState((prev) => ({
-          ...prev,
-          photos: [
-            { id: `ph_${Date.now()}`, dataUrl, caption: prev.scene === 'outdoors' ? 'Kindlewick Streets' : prev.scene, day: prev.day },
-            ...prev.photos,
-          ].slice(0, 24),
+          ...photograph(prev),
+          photos:[{id:'ph_'+Date.now(),dataUrl,caption:shot?subjects[shot]:prev.scene==='outdoors'?'Kindlewick Streets':prev.scene,day:prev.day},...prev.photos].slice(0,24)
         }));
         pushToast('Photo saved to your Camera app!', 'green', '📸');
       }
@@ -2487,6 +2535,7 @@ export default function App() {
 
       {/* Phase 1, 2, 4: Loading / Title / Cutscene / How-To-Play */}
       <LoadingAndTitle
+        campaign={!!state.almanac}
         phase={state.phase}
         hasExistingSave={hasExistingSave}
         savedMode={state.gameMode}
@@ -2503,8 +2552,8 @@ export default function App() {
           updateState((p) => ({
             ...p,
             phase: 'playing',
-            gameMode: mode,
-            settings: { ...p.settings, sandboxEnabled: mode === 'sandbox' },
+            gameMode: p.almanac?p.gameMode:mode,
+            settings: { ...p.settings, sandboxEnabled: p.almanac?!!p.almanac.verdict:mode === 'sandbox' },
             sandbox: { ...p.sandbox, stealthMode: false },
           }))
         }
@@ -2543,7 +2592,11 @@ export default function App() {
       {/* Phase 5: Gameplay HUD, Smartphone OS, Modals & Sandbox */}
       {state.phase === 'playing' && (
         <>
-          {paused && <PauseMenu state={state} updateState={updateState} resume={() => setPaused(false)}
+          {state.almanac&&!paused&&!phoneOpen&&!activeModal&&!decoratingMode&&!mirrorWardrobeMode&&!state.sleeping&&!state.activeLifeEvent&&!state.activeAccident&&state.scene!=='scenic_train'&&state.scene!=='train_cab'&&
+           <JournalButton state={state} open={()=>{clearInput();setJournal(true)}}/>}
+          {state.almanac&&journal&&<Almanac state={state} update={updateState} close={()=>setJournal(false)} capture={handleCapturePhoto} skip={skipHours}
+            drive={()=>{driveRef.current.speed=0;driveRef.current.gear='D';setDriveGear('D');setDriveSpeedMph(0);if(!state.settings.steeringPicked)setActiveModal({type:'steering_picker'})}}/>}
+          {pauseMenu && <PauseMenu state={state} updateState={updateState} resume={() => setPaused(false)}
             save={() => saveNow()} toggleView={toggleView}
             studio={() => {setPaused(false); setMirrorWardrobeMode('studio');}}/>}
           <GameHUD

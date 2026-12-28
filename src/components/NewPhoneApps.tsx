@@ -1,3 +1,4 @@
+import {AlmanacSummary} from './Almanac';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -1848,7 +1849,7 @@ export const TodayUpgradedView: React.FC<NewAppProps> = ({
         </div>
       )}
 
-      {/* Storyline Chapter Progress */}
+      {state.almanac?<AlmanacSummary state={state}/>:(
       <div className="bg-white rounded-2xl border border-[#e5dfd3] p-4 space-y-2.5">
         <div className="flex items-center justify-between">
           <div>
@@ -1879,7 +1880,7 @@ export const TodayUpgradedView: React.FC<NewAppProps> = ({
             );
           })}
         </div>
-      </div>
+      </div>)}
 
       {/* Kindlewick What's On & Tips */}
       <div className="bg-white rounded-2xl border border-[#e5dfd3] p-3.5 space-y-2">

@@ -1,3 +1,4 @@
+import {peak} from '../state/almanac';
 import { useState, useEffect, useRef } from 'react';
 import { Clock3, X, Check, Users, Utensils } from 'lucide-react';
 import type { JobMinigameModalProps } from './JobMinigameModal';
@@ -38,9 +39,11 @@ export function ServiceShift({
               : ['Read ticket', 'Measure ingredients', 'Mix to order', 'Seal & label']),
           ])
         : cafe;
+  const shiftHour = useRef(hour).current;
+  const rush=peak(shiftHour);
   const guest = (id: number): Guest => ({
     id,
-    item: menu[id % menu.length],
+    item: rush&&id%2===1?[menu[id%menu.length][0]+' + tea',...menu[id%menu.length].slice(1),'Steep tea','Add milk jug']:menu[id % menu.length],
     name: names[id % names.length],
     patience: 100,
   });
@@ -55,7 +58,6 @@ export function ServiceShift({
     note: 'Take the first order. Read the ticket and choose each step in order.',
   }));
   const lead = sim.line[0];
-  const rush = (hour >= 12 && hour < 14) || (hour >= 18 && hour < 20) || (sim.time <= 55 && sim.time > 38);
   const done = sim.time <= 0 || sim.served === 5,
     paid = useRef(false);
   const lineIds = sim.line.map((g) => g.id).join(',');
@@ -68,7 +70,7 @@ export function ServiceShift({
       if (!paid.current) {
         paid.current = true;
         onComplete({
-          served: sim.served,
+          shiftHour,served: sim.served,
           tips: sim.tips,
           stars: Math.max(1, sim.served - Math.floor(sim.lost / 2)),
           summary: sim.served + ' orders · ' + sim.lost + ' walkouts',
@@ -80,7 +82,7 @@ export function ServiceShift({
       if (document.hidden) return;
       set((s) => {
         const time = s.time - 1;
-        let line = s.line.map((g, i) => ({ ...g, patience: g.patience - (i === 0 ? 4 : i === 1 ? 2 : 1) }));
+        let line = s.line.map((g, i) => ({ ...g, patience: g.patience - (rush?1.22:1)*(i === 0 ? 4 : i === 1 ? 2 : 1) }));
         const left = line.filter((g) => g.patience <= 0);
         line = line.filter((g) => g.patience > 0);
         let serial = s.serial;
@@ -105,7 +107,7 @@ export function ServiceShift({
   function serve() {
     set((s) => {
       if (s.step !== steps.length) return s;
-      const tip = lead.patience > 64 ? 3.75 : lead.patience > 30 ? 2 : 1;
+      const tip = (rush?2:1)*(lead.patience > 64 ? 3.75 : lead.patience > 30 ? 2 : 1);
       const rest = s.line.slice(1);
       return {
         ...s,
@@ -124,7 +126,7 @@ export function ServiceShift({
         <header className="p-5 bg-[#173f35] text-white flex justify-between items-center">
           <div>
             <p className="text-[#f6d697] uppercase font-bold text-[10px] tracking-widest">
-              {rush ? 'Rush hour' : 'Counter service'} · {sim.served}/5 served
+              {rush ? 'Rush hour · 2× tips' : 'Counter service'} · {sim.served}/5 served
             </p>
             <b className="text-lg">{title}</b>
           </div>

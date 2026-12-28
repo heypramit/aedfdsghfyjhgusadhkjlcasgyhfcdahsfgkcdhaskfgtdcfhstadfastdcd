@@ -49,6 +49,7 @@ export interface InteriorLayoutPlan {
 }
 
 export function findPropertyBlueprint(propertyId?: string | null): PropertyBlueprintDef | undefined {
+  if (propertyId==='clara_loft')return {...PROPERTY_CATALOG.find(p=>p.id==='tolet_church')!,id:'clara_loft',worldBuildingId:'home_13',address:'13 Kindlewick',name:'Clara’s house'};
   if (!propertyId) return PROPERTY_CATALOG[0];
   return PROPERTY_CATALOG.find(p => p.id === propertyId || p.worldBuildingId === propertyId) || PROPERTY_CATALOG[0];
 }
